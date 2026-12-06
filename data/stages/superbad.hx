@@ -11,7 +11,8 @@
 //   2024-2042  `badGrad1`/`badGrad2` ('mario/BadMario/sideBar', the two poison
 //              side bars) and `badPoisonVG` (the purple wash). The wash is
 //              data/notes/Bad Poison.hx's; the two bars are built here at alpha
-//              0, invisible, decayed per frame (7378-7381) and shown by case 15.
+//              0, invisible, pulsed on note hits (8417-8429 / 15544-15556),
+//              decayed per frame (7378-7381) and shown by case 15.
 //              The source puts them on camOther, the camera *above* camHUD,
 //              which Codename does not have; they go on camHUD, the same
 //              substitution Bad Poison.hx makes for the wash.
@@ -114,43 +115,18 @@ function mmStrumY():Float {
 	return MM_SOURCE_STRUM_ROW;
 }
 
-// Centres a HUD sprite on one of BF's lanes. The source's
-// `playerStrums.members[3].x + 105` (12015) is measured from Psych's strum origin,
-// so it lands off the right of the line here. Lane spacing is the step from lane 0
-// to lane 3; a strum's width is not read because it may already carry the note
-// scale.
-function mmCenterOnStrums(s, lane:Int = 3) {
-	if (s == null) return;
-	var a:Float = mmStrumX(0);
-	var d:Float = mmStrumX(3);
-	if (a == 0 && d == 0) {
-		s.x = (FlxG.width - s.width) / 2;
-		return;
-	}
-	var step:Float = (d - a) / 3;
-	s.x = a + step * lane + step / 2 - s.width / 2;
+// The source scales the 48px HUD Mario frame to 5x without updateHitbox(),
+// so it draws 96px left of its stored x. We need the scaled box for mmHudY's
+// downscroll conversion; translate absolute source x positions into that box.
+function mmHudMarioX(m, sourceX:Float):Float {
+	return sourceX + (m.frameWidth - m.width) / 2;
 }
 
-// The hop moves him left as it plays - `x -= 80` at once, then 45 more over 0.8
-// beats - so at the peak he sits about 102px left of where he started. Columns
-// are offset right by that much.
-var MM_HOP_LEAN:Float = 102.5;
-
-// Case 11 fires the hop three times and case 12 a fourth; the source's 125px per
-// hop is about one lane, so he stomps lanes 3, 2, 1, 0. Each hop re-anchors while
-// the previous one is off screen (row 800).
-var mmHudHop:Int = 0;
-function mmHudMarioColumn(m, lane:Int) {
-	if (m == null) return;
-	mmCenterOnStrums(m, lane);
-	m.x += MM_HOP_LEAN;
-}
-
-function mmHudMarioNextColumn(m) {
-	var lane:Int = 3 - mmHudHop;
-	if (lane < 0) lane = 0;
-	mmHudHop += 1;
-	mmHudMarioColumn(m, lane);
+// The same 96px offset applies vertically before converting the source's
+// physical downscroll row for HudCamera. Source y=660 draws the frame at 564;
+// its visible pixels begin another 40px down, putting Mario's head at 604.
+function mmHudMarioY(m, sourceY:Float):Float {
+	return mmHudY(m, sourceY, sourceY + (m.frameHeight - m.height) / 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +307,23 @@ function postUpdate(elapsed) {
 	if (mmGrad2 != null && mmGrad2.alpha >= 0.15) mmGrad2.alpha -= 0.01;
 }
 
+// Source 8417-8429 / 15544-15556: each singing note pulses that side's
+// gradient, colored by direction. Case 15 reveals the already-running lights.
+// Resolve the chart's side rather than event.player, which is false for BF
+// under botplay too. Bad Poison/no-animation notes never reach this in Psych.
+function onNoteHit(event) {
+	if (event.cancelled || event.animCancelled || event.noteType == "Bad Poison" || event.noteType == "No Animation") return;
+	if (event.note == null || event.note.strumLine == null) return;
+	var ps = PlayState.instance;
+	if (ps == null || ps.strumLines == null) return;
+	var side:Int = ps.strumLines.members.indexOf(event.note.strumLine);
+	var light = side == 0 ? mmGrad1 : (side == 1 ? mmGrad2 : null);
+	if (light == null) return;
+	var colors = [0xFFFF00FF, 0xFF00FFFF, 0xFF00FF00, 0xFFFF0000];
+	light.color = colors[Std.int(Math.abs(event.direction)) % 4];
+	light.alpha = 0.4; // source's ClientPrefs.flashing branch, as elsewhere here
+}
+
 // ---------------------------------------------------------------------------
 // The two pieces cases 11/12/13 re-dispatch
 // ---------------------------------------------------------------------------
@@ -362,18 +355,18 @@ function mmBadFlash() {
 function mmHudMarioHop() {
 	var m = mmGetHudMario();
 	if (m == null) return;
-	// Next lane left, then the source's own 80 + 45 walk.
-	mmHudMarioNextColumn(m);
+	// Keep the source's cumulative 125px per hop. Re-anchoring to each 112px
+	// lane made him drift farther right relative to the source on every jump.
 	m.x -= 80;
 	m.animation.play("jump", true);
 	FlxG.sound.play(Paths.sound("bad-day/smw_jump"), 0.7);
 	FlxTween.tween(m, {x: m.x - 45}, 0.8 / (Conductor.bpm / 60), {startDelay: 0.1, ease: FlxEase.quadIn});
 	// 12030-12044: up to 660 and back down to 800. The fall has to end off screen
 	// or he is left hanging there after the last hop (see mmHudY).
-	FlxTween.tween(m, {y: mmHudY(m, 0, 500)}, 0.4 / (Conductor.bpm / 60), {startDelay: 0.1, ease: FlxEase.quadOut, onComplete: function(twn) {
+	FlxTween.tween(m, {y: mmHudMarioY(m, 660)}, 0.4 / (Conductor.bpm / 60), {startDelay: 0.1, ease: FlxEase.quadOut, onComplete: function(twn) {
 		m.animation.play("fall", true);
 		FlxG.sound.play(Paths.sound("bad-day/smw_stomp2"), 0.5);
-		FlxTween.tween(m, {y: mmHudY(m, 0, 800)}, 0.4 / (Conductor.bpm / 60), {ease: FlxEase.linear});
+		FlxTween.tween(m, {y: mmHudMarioY(m, 800)}, 0.4 / (Conductor.bpm / 60), {ease: FlxEase.linear});
 	}});
 }
 
@@ -387,17 +380,25 @@ function mmHudShell() {
 	FlxG.sound.play(Paths.sound("bad-day/smw_shell_kick"), 0.5);
 	var shell = new FlxSprite().loadGraphic(Paths.image("mario/BadMario/shell"));
 	shell.scale.set(5, 5);
-	shell.x = (FlxG.width - shell.width) / 2;
 	shell.updateHitbox();
-	shell.y = mmHudY(shell, 0, 710);
+	// The source centers the unscaled 16px box and never updates its hitbox:
+	// the 5x graphic draws 32px above/left of that box. Center our scaled box
+	// and convert its y rows by the same offset before HudCamera mirrors them.
+	shell.x = (FlxG.width - shell.width) / 2;
+	var sourceYOffset:Float = (shell.frameHeight - shell.height) / 2;
+	shell.y = mmHudY(shell, 0, 710 + sourceYOffset);
 	shell.angle -= 30;
 	shell.cameras = [camHUD];
 	insert(members.indexOf(m) + 1, shell);
 	mmBadFlash();
 	FlxTween.tween(shell, {angle: 30}, 1 / (Conductor.bpm / 60));
-	FlxTween.tween(shell, {y: mmHudY(shell, 0, 60)}, 1 / (Conductor.bpm / 60), {onComplete: function(twn) {
+	FlxTween.tween(shell, {y: mmHudY(shell, 0, 60 + sourceYOffset)}, 1 / (Conductor.bpm / 60), {onComplete: function(twn) {
+		var spin = FlxTween.tween(shell, {angle: 360}, 0.2, {type: FlxTween.LOOPING});
 		FlxTween.tween(shell, {x: shell.x + 90}, 1.5);
-		FlxTween.tween(shell, {y: mmHudY(shell, 0, 900)}, 1.5, {ease: FlxEase.backIn, onComplete: function(twn2) { shell.kill(); }});
+		FlxTween.tween(shell, {y: mmHudY(shell, 0, 900 + sourceYOffset)}, 1.5, {ease: FlxEase.backIn, onComplete: function(twn2) {
+			spin.cancel();
+			shell.kill();
+		}});
 	}});
 }
 
@@ -508,7 +509,11 @@ function onEvent(event) {
 					FlxTween.tween(shell, {y: shell.y + 40}, 0.5 / (Conductor.bpm / 60), {ease: FlxEase.quadIn});
 					FlxTween.tween(shell, {x: shell.x + 360}, 0.5 / (Conductor.bpm / 60), {onComplete: function(twn) {
 						boyfriend.playAnim("hit", true);
-						health -= 0.25;
+						// Source 11910: shell damage is a 0.2s health tween, reduced
+						// under botplay. It does not create a miss or disable input.
+						var ps = PlayState.instance;
+						var bfLine = ps.strumLines != null && ps.strumLines.members.length > 1 ? ps.strumLines.members[1] : null;
+						FlxTween.tween(ps, {health: ps.health - (bfLine != null && bfLine.cpu ? 0.1 : 0.25)}, 0.2, {ease: FlxEase.quadOut});
 						FlxG.sound.play(Paths.sound("bad-day/smw_stomp"), 0.5);
 						FlxTween.tween(shell, {x: shell.x - 90}, 0.8);
 						FlxTween.tween(shell, {y: 900}, 0.8, {ease: FlxEase.backIn, onComplete: function(twn2) { shell.kill(); }});
@@ -581,10 +586,8 @@ function onEvent(event) {
 				}});
 			} else {
 				// 12015 parks him on row 800, under the bottom edge that cases 11/12 hop
-				// him out of (see mmHudY). Column from the lanes, not the source's `+ 105`.
-				m10.y = mmHudY(m10, 0, 800);
-				mmHudHop = 0;
-				mmHudMarioColumn(m10, 3);
+				// him out of (see mmHudY), starting at the source's strum 3 + 105.
+				m10.setPosition(mmHudMarioX(m10, mmStrumX(3) + 105), mmHudMarioY(m10, 800));
 			}
 		case 11:
 			// 12026-12046.

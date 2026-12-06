@@ -213,6 +213,11 @@ function mmYoshiSkin() {
 }
 
 function onNoteCreation(event) {
+	// Source Note.hx:52/372/532-534: tap heads get the full early window;
+	// sustains keep half. CNE otherwise gives every head only half the window.
+	// Keep the engine's configured base window and restore the source multipliers.
+	event.note.earlyPressWindow = event.note.isSustainNote ? 0.5 : 1;
+	event.note.latePressWindow = 1;
 	// Psych's NoteSplash default (`NoteSplash.hx:18`) - the mod's own sheet, not
 	// the engine's `game/splashes/default`.  Dictator's projectiles use the
 	// bullet sheet instead (`Note.hx:199/221 noteSplashTexture`), mounted from
@@ -235,6 +240,40 @@ function onNoteCreation(event) {
 	// test still sees false and resizes the projectile to `width * 0.7` like
 	// every other note.  Both Dictator types are therefore drawn at the normal
 	// scale - do not divide `event.noteScale` back out for the head.
+}
+
+// Source PlayState.hx:15088 chooses the earliest hittable note in a lane.
+// Newer CNE chooses the closest note instead, which can consume the next tap
+// and leave the earlier one to miss when their windows overlap. Restrict that
+// press to the source's first note, then restore the others after input runs.
+var mmInputDeferred = [];
+function mmRestoreInputWindows() {
+	for (n in mmInputDeferred)
+		if (n.exists && !n.wasGoodHit && !n.tooLate) n.canBeHit = true;
+	mmInputDeferred = [];
+}
+
+function onInputUpdate(event) {
+	mmRestoreInputWindows();
+	var line = event.strumLine;
+	if (line == null || line.cpu || event.justPressed == null || !event.justPressed.contains(true)) return;
+	var first = [];
+	line.notes.forEachAlive(function(n) {
+		if (n.isSustainNote || n.wasGoodHit || n.tooLate || !n.canBeHit || !event.justPressed[n.strumID]) return;
+		var old = first[n.strumID];
+		if (old == null || n.strumTime < old.strumTime) first[n.strumID] = n;
+	});
+	line.notes.forEachAlive(function(n) {
+		if (n.isSustainNote || n.wasGoodHit || n.tooLate || !n.canBeHit || !event.justPressed[n.strumID]) return;
+		if (first[n.strumID] != n) {
+			mmInputDeferred.push(n);
+			n.canBeHit = false;
+		}
+	});
+}
+
+function onPostInputUpdate() {
+	mmRestoreInputWindows();
 }
 
 // The strums never follow the note type in the source - only `StrumNote`'s own
