@@ -215,7 +215,7 @@ function mmYoshiSkin() {
 function onNoteCreation(event) {
 	// Source Note.hx:52/372/532-534: tap heads get the full early window;
 	// sustains keep half. CNE otherwise gives every head only half the window.
-	// Keep the engine's configured base window and restore the source multipliers.
+	// mmSourceHitWindow below supplies the source's base window too.
 	event.note.earlyPressWindow = event.note.isSustainNote ? 0.5 : 1;
 	event.note.latePressWindow = 1;
 	// Psych's NoteSplash default (`NoteSplash.hx:18`) - the mod's own sheet, not
@@ -242,30 +242,67 @@ function onNoteCreation(event) {
 	// scale - do not divide `event.noteScale` back out for the head.
 }
 
+// Conductor.hx:26-27 / Note.hx:532-539: ten 60Hz frames, independent of
+// CNE's saved window (250ms by default). In particular, a mushroom must not
+// trigger outside the source's +/-166.67ms just because the base is larger.
+var MM_SOURCE_HIT_WINDOW:Float = (10 / 60) * 1000;
+function mmSourceHitWindow(event) {
+	if (event == null || event.note == null) return;
+	var n = event.note;
+	var now:Float = Conductor.songPosition;
+	var early:Float = n.isSustainNote ? 0.5 : 1;
+	event.cancelWindowUpdate();
+	n.canBeHit = n.strumTime > now - MM_SOURCE_HIT_WINDOW
+		&& n.strumTime < now + MM_SOURCE_HIT_WINDOW * early;
+	if (n.strumTime < now - MM_SOURCE_HIT_WINDOW && !n.wasGoodHit) n.tooLate = true;
+}
+
+function postCreate() {
+	var ps = PlayState.instance;
+	if (ps == null || ps.strumLines == null) return;
+	// This is the play state's runtime field; the saved Options stay intact.
+	ps.hitWindow = MM_SOURCE_HIT_WINDOW;
+	for (line in ps.strumLines.members)
+		if (line != null) line.onNoteUpdate.add(mmSourceHitWindow);
+}
+
 // Source PlayState.hx:15088 chooses the earliest hittable note in a lane.
 // Newer CNE chooses the closest note instead, which can consume the next tap
-// and leave the earlier one to miss when their windows overlap. Restrict that
-// press to the source's first note, then restore the others after input runs.
+// and leave the earlier one to miss when their windows overlap. Order normal
+// notes within each lane, preserving CNE's normal-note priority over hazards.
 var mmInputDeferred = [];
 function mmRestoreInputWindows() {
 	for (n in mmInputDeferred)
-		if (n.exists && !n.wasGoodHit && !n.tooLate) n.canBeHit = true;
+		if (n != null && n.exists == true && n.wasGoodHit != true && n.tooLate != true) n.canBeHit = true;
 	mmInputDeferred = [];
 }
 
 function onInputUpdate(event) {
 	mmRestoreInputWindows();
+	if (event == null) return;
 	var line = event.strumLine;
-	if (line == null || line.cpu || event.justPressed == null || !event.justPressed.contains(true)) return;
+	if (line == null || line.cpu || line.notes == null || line.members == null || event.justPressed == null) return;
+	// Snapshot the input before entering callbacks. Use Note's stored noteData;
+	// strumID is a computed property over its live strumline in the cpp build.
+	var pressed = event.justPressed.copy();
+	var laneCount:Int = line.members.length;
+	if (laneCount == 0 || !pressed.contains(true)) return;
 	var first = [];
+	for (lane in 0...laneCount) first.push(null);
 	line.notes.forEachAlive(function(n) {
-		if (n.isSustainNote || n.wasGoodHit || n.tooLate || !n.canBeHit || !event.justPressed[n.strumID]) return;
-		var old = first[n.strumID];
-		if (old == null || n.strumTime < old.strumTime) first[n.strumID] = n;
+		if (n == null || n.exists != true || n.isSustainNote == true || n.wasGoodHit == true || n.tooLate == true || n.canBeHit != true || n.avoid == true) return;
+		var lane:Int = n.noteData < 0 ? 0 : n.noteData % laneCount;
+		if (lane >= pressed.length || pressed[lane] != true) return;
+		var old = first[lane];
+		if (old == null || n.strumTime < old.strumTime) first[lane] = n;
 	});
 	line.notes.forEachAlive(function(n) {
-		if (n.isSustainNote || n.wasGoodHit || n.tooLate || !n.canBeHit || !event.justPressed[n.strumID]) return;
-		if (first[n.strumID] != n) {
+		if (n == null || n.exists != true || n.isSustainNote == true || n.wasGoodHit == true || n.tooLate == true || n.canBeHit != true) return;
+		var lane:Int = n.noteData < 0 ? 0 : n.noteData % laneCount;
+		if (lane >= pressed.length || pressed[lane] != true) return;
+		// A poison on another lane cannot change this lane's choice. If this
+		// lane has only hazards, leave the engine's own hazard handling in place.
+		if (first[lane] != null && first[lane] != n) {
 			mmInputDeferred.push(n);
 			n.canBeHit = false;
 		}
