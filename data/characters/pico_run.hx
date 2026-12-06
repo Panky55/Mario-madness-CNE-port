@@ -4,11 +4,9 @@
 // that the body is bobbed/rotated to match the leg animation frames and the
 // torso's own frame is driven off the legs'.
 //
-// The per-frame half of the source lives in `onUpdatePost`, which this engine
-// never dispatches to a *character* script - only to PlayState/state scripts
-// (v1.0.1 `Character.update` calls `scripts.call("update")` and nothing else).
-// The rig therefore runs from `update`, which the engine *does* call on the
-// character every frame, after the character's own update.
+// Source onUpdatePost runs after animation/dance updates. CNE v1.0.1 has no
+// character postUpdate hook, so meatworld's stage postUpdate calls mmUpdateRig
+// after the characters finish updating, matching that source timing.
 var legs:FunkinSprite;
 var arm:FunkinSprite;
 var baseX:Float = 0;
@@ -41,7 +39,9 @@ function onEvent(event) {
 
 	var i = PlayState.instance.members.indexOf(this);
 	PlayState.instance.insert(i, arm);
-	PlayState.instance.insert(i, legs);
+	// addLuaSprite(false) inserts at the character group's current index each
+	// time: back arm, then legs, then torso. Reusing i reverses the two parts.
+	PlayState.instance.insert(PlayState.instance.members.indexOf(this), legs);
 
 	origin.set(235, 315);
 }
@@ -101,7 +101,7 @@ function mmArmAnim(dir:Int, suffix:String):String {
 // `y`="230", i.e. the torso sat 230px lower than the source puts it, right on
 // the running legs.
 //
-// So: `boyfriend.y` is `y + globalOffset.y` here - `childY` in update, and the
+// So: `boyfriend.y` is `y + globalOffset.y` here - `childY` in mmUpdateRig, and the
 // pair the two plain sprites are parked on (`mmChildX` / `childY`) - while the
 // body itself is written back through `mmNodeY`.
 function mmSideK():Float {
@@ -124,7 +124,7 @@ function mmArmOffset(name:String) {
 	else if (name == "singLEFT") arm.offset.set(-222, -207);
 }
 
-function update(elapsed:Float) {
+function mmUpdateRig(elapsed:Float) {
 	if (!active || legs == null || arm == null) return;
 
 	// The source anchors the body to `defaultBoyfriendY` (the stage's BF_Y).  A
@@ -142,7 +142,7 @@ function update(elapsed:Float) {
 	// The y the source is writing to `boyfriend.y` (`y + globalOffset.y` here) -
 	// its running branch is `defaultBoyfriendY + 500` plus the leg-frame bob, a
 	// *child-space* y, and the idle branch the same without the bob.
-	var childY:Float = baseY + 500;
+	var childY:Float = y + globalOffset.y;
 
 	if (anim != null && anim != "idle" && anim != "dialog1") {
 		arm.visible = (anim != "singDOWN");
@@ -164,6 +164,7 @@ function update(elapsed:Float) {
 			case 14: childY = baseY + 500 + 2.15; angle = 1.5;
 		}
 	} else {
+		childY = baseY + 500;
 		// `boyfriend.animation.frameIndex = picolegs.animation.frameIndex + 89`:
 		// the idle torso sheet's frames start 89 into the shared atlas, so this
 		// keeps the top lined up with the running legs (skipped for `dialog1`).

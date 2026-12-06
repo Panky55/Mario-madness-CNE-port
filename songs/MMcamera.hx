@@ -24,8 +24,9 @@
 // HOW IT WORKS
 // ------------
 // `onCameraMove` is the authoritative hook: the engine's moveCamera() runs every
-// frame, derives camFollow from the current strumline and then lets scripts
-// rewrite `event.position` (= camFollow). `postUpdate` re-applies the same
+// frame, derives a temporary position from the current strumline and then lets
+// scripts rewrite `event.position` before copying it into camFollow.
+// `postUpdate` re-applies the same
 // values at the end of update() as a safety net.
 //
 // The target comes from the event's strumline (dad/bf/gf), and `Camera Movement`
@@ -994,7 +995,7 @@ function mmEffectiveTarget():Int {
 	return mmGFSingDad ? 2 : 0;
 }
 
-// moveCamera() fires this every frame and uses `event.position` as camFollow.
+// moveCamera() copies event.position into camFollow after this hook returns.
 function onCameraMove(event) {
 	if (!mmInitDone) mmInit();
 	if (!mmActive) return;
@@ -1009,6 +1010,13 @@ function onCameraMove(event) {
 		mmSawMove = true;
 	}
 	mmApply();
+	// mmApply writes the state's camFollow. The event holds a different point;
+	// without this copy the engine immediately replaces our absolute framing
+	// (including Overdue's frozen mouth shot) with its character-derived point.
+	if (camFollow != null) {
+		event.position.x = camFollow.x;
+		event.position.y = camFollow.y;
+	}
 }
 
 // PlayState.hx:8155-8173. CNE has no DODGE action; SPACE is the source default.

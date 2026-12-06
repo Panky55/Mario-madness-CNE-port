@@ -619,15 +619,12 @@ function mmHallPlay(g, anim:String) {
 }
 
 // 8584: `hallTLL1.animation.play(animToPlay)` - with **no** `force`, so the
-// pose only changes when the note's direction does. Using the forced form here
-// restarted the pose on every single note, which snapped the hallway Luigi back
-// to frame 0 (and, on a run of same-direction notes, held him frozen there).
+// active pose keeps playing, but a finished pose can restart on the next note.
+// Let the controller handle both cases: a name-only gate also blocks finished
+// poses and leaves Luigi frozen through repeated notes in the same direction.
 function mmHallPose(g, anim:String) {
 	if (g == null || anim == null || anim == "") return;
-	for (s in g.sprs) {
-		var ca = s.animation.curAnim;
-		if (ca == null || ca.name != anim) s.animation.play(anim);
-	}
+	for (s in g.sprs) s.animation.play(anim);
 }
 
 // The source's `animToPlay` (8405-8416), which the hallway reuses at 8584.
@@ -652,37 +649,20 @@ function mmHallPlace(g, y:Float, sf:Float) {
 
 // The world x the screen's centre sits at *for this row*.
 //
-// Flixel's own mouse converter pins the convention down: `FlxPointer.
-// getScreenPosition` turns a screen pixel back into the world with
-// `screen / camera.zoom + camera.scroll.x`, so a sprite with scroll factor
-// `sf` draws at `(x - camera.scroll.x * sf) * camera.zoom`. The world x at the
-// left edge of the view is therefore `camera.scroll.x * sf`, and the centre is
-// half a view further along - `camera.width / 2 / camera.zoom` - which is the
-// same value the engine draws the row with.
-//
-// This replaced a read of the engine's `getScreenPosition` off one of the row's
-// own copies. That version cancelled the camera's offsets, but it also fed the
-// row's *previous* x back into the next frame's anchor: the anchor came out as
-// `p.x + (width / 2 - (p.x - scroll * sf) * zoom) / zoom`, which is only stable
-// while that screen position is the post-zoom one. A build that answers with an
-// unzoomed (or otherwise rescaled) position - or that cannot answer at all -
-// turns the anchor into `p.x * (1 - 1 / zoom) + ...`: an unstable map about a
-// fixed point, so the corridor's x oscillates and then diverges instead of
-// settling, and the rows leave the screen a few frames after case 7 faded them
-// in. (That is the shape of "the hallway is not visible at all".) The scroll form
-// has no such feedback, and it keeps the foreground row's 1.4 scroll factor
-// applied. A camera whose `scroll` cannot be read returns null, which is the old
-// fixed window - the row stays where it is rather than being parked off screen.
+// FlxCamera.updateFollow uses target.x - width / 2 for scroll, and zoom cuts
+// equal margins from both sides (viewX = scroll.x + viewMarginX). The visible
+// centre therefore stays at scroll * sf + width / 2, even at 0.25 zoom. Dividing
+// that half-width by zoom moved the rows right as the camera pulled out.
+// Read the scroll directly so no sprite position feeds back into the anchor.
+// An unreadable scroll keeps the fixed-window fallback instead of NaN.
 function mmHallViewCentre(g):Dynamic {
 	if (camGame == null || g == null || g.sprs.length < 1) return null;
 	var p = g.sprs[0];
-	var z:Float = camGame.zoom;
-	if (!(z > 0)) z = 1; // missing, 0 or NaN all mean "no zoom"
 	var sf:Float = (p != null) ? p.scrollFactor.x : 1;
 	var scrub = Reflect.field(camGame, "scroll");
 	var sx = (scrub != null) ? Reflect.field(scrub, "x") : null;
 	if (sx == null) return null;
-	var vc:Float = sx * sf + camGame.width * 0.5 / z;
+	var vc:Float = sx * sf + camGame.width * 0.5;
 	if (vc != vc) return null; // NaN: leave the row on the fixed window
 	return vc;
 }
@@ -1100,7 +1080,17 @@ function update(elapsed:Float) {
 	mmAltTick();
 }
 
+// pico_run.lua's onUpdatePost is a PlayState callback in the source. v1.0.1
+// only calls update on a character script; its stage postUpdate runs after
+// Character.update/tryDance, so the leg anchors and idle torso frame settle here.
+function mmUpdatePicoRig(elapsed:Float) {
+	var b = mmBfChar();
+	if (b != null && b.curCharacter == "pico_run" && b.scripts != null)
+		b.scripts.call("mmUpdateRig", [elapsed]);
+}
+
 function postUpdate(elapsed) {
+	mmUpdatePicoRig(elapsed);
 	// The camEst layer: placed once (and re-placed until camHUD is in the list),
 	// then kept at camHUD's size - exeport.hx/promoshow.hx do the same.
 	mmEstBelowHud();
