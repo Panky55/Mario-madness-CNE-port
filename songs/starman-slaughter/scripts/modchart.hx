@@ -47,7 +47,6 @@ function sv(name, value, player) {
 function mmPublish(songName) {
 	var ps = PlayState.instance;
 	if (ps != null && ps.scripts != null) ps.scripts.set('mmModField', _ev);
-	trace('mmModField: ' + songName + ' ' + _ev.length + ' events');
 }
 
 // `ClientPrefs.middleScroll` - a Psych option with no Codename counterpart, so
