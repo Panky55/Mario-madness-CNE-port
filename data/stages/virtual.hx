@@ -1,3 +1,5 @@
+import funkin.backend.scripting.Script;
+
 // Ported from PlayState.hx beatHit() (case 'virtual').
 // The player's glitched head drops in and fades out on a beat pattern that
 // pauses during certain sections, the two Koopas' glitched idle is restarted
@@ -133,6 +135,12 @@ var mmWinOgX:Int = 0;                     // the geometry the song started with
 var mmWinOgY:Int = 0;
 var mmWinOgW:Int = 0;
 var mmWinOgH:Int = 0;
+var mmWinSaved:Bool = false;
+var mmWinRestored:Bool = false;
+var mmWinWasFullscreen:Bool = false;
+var mmWinWasMaximized:Bool = false;
+var mmWinWasResizable:Bool = true;
+var mmWinWasBorderless:Bool = false;
 var mmWinOk:Bool = false;                 // did the box resolve?
 var mmWinTween = null;                    // running mmWinBox tween, if any
 
@@ -305,15 +313,6 @@ function mmTriggerValue2(event):String {
 	return Std.string(p[1]);
 }
 
-// Is `field` readable off `obj`? `Reflect.field` returns null - it does not
-// throw - for a name the object does not have (see PORT_NOTES.md), so every
-// read of a property the script globals do not spell out goes through this
-// first. The companion check that matters is the *write* side: `Reflect.
-// setProperty` does throw on a missing name.
-function mmReadable(obj:Dynamic, field:String):Bool {
-	return obj != null && Reflect.field(obj, field) != null;
-}
-
 // The screen the window sits on, in pixels. CnE's script globals expose `window`
 // and `Application`, but neither `Capabilities` nor `Type` (so
 // `openfl.system.Capabilities.screenResolution*` cannot be resolved by name) -
@@ -328,19 +327,21 @@ function mmReadable(obj:Dynamic, field:String):Bool {
 function mmWindowScreen():Array<Float> {
 	var w:Float = null;
 	var h:Float = null;
-	if (mmReadable(window, "display")) {
-		var d = window.display;
-		if (mmReadable(d, "bounds")) {
+	// Lime exposes display/displayMode as get/set properties. Reflect.field
+	// skips their getters on cpp; ordinary script access reads them correctly.
+	var d = window.display;
+	if (d != null) {
+		if (d.bounds != null) {
 			w = d.bounds.width;
 			h = d.bounds.height;
 		}
-		if ((w == null || w <= 0) && mmReadable(d, "currentMode")) {
+		if ((w == null || w <= 0) && d.currentMode != null) {
 			w = d.currentMode.width;
 			h = d.currentMode.height;
 		}
 	}
 
-	if ((w == null || w <= 0) && mmReadable(window, "displayMode")) {
+	if ((w == null || w <= 0) && window.displayMode != null) {
 		w = window.displayMode.width;
 		h = window.displayMode.height;
 	}
@@ -372,10 +373,22 @@ function mmWindowScreen():Array<Float> {
 // directly: it is the same measurement without the flash, and `fsX/fsY` in the
 // source are only ever consumed by the Alone/'betamansion' fullscreen trick.
 function mmWindowInit() {
-	mmWinOk = false;
-	if (window == null) return;
+	if (window == null || mmWinSaved) return;
+	// A retry may create this stage before the previous instance's deferred
+	// fullscreen restore finishes. Complete it before taking our new snapshot.
+	var pending = Script.staticVariables.get("mmParanoiaWindowRestore");
+	if (pending != null) pending();
+	mmWinSaved = true;
+	mmWinRestored = false;
+	// Save flags before leaving fullscreen/maximize. Restoring only the size
+	// creates a monitor-sized normal window and loses the player's real mode.
+	mmWinWasFullscreen = FlxG.fullscreen == true || window.fullscreen == true;
+	mmWinWasMaximized = window.maximized;
+	mmWinWasResizable = window.resizable;
+	mmWinWasBorderless = window.borderless;
 
-	window.fullscreen = false;
+	// Keep OpenFL's Stage display state in sync with Lime's native window.
+	FlxG.fullscreen = false;
 	window.maximized = false;
 	window.resizable = false;
 
@@ -462,6 +475,15 @@ function mmWinApplyNow() {
 	mmWinApplied.h = Std.int(mmWinBox.h);
 	mmWinResizeAt = mmWinResizeEvery;
 	mmWinMoveAt = mmWinMoveEvery;
+	mmWindowRefreshView();
+}
+
+// CNE 1.0.1's public resetSize re-runs FlxGame.onResize: it measures the
+// current stage, resizes cameras and dispatches gameResized, which also
+// invalidates shader bitmap caches. This settles the last resize even when
+// the compositor coalesces a burst of window events.
+function mmWindowRefreshView() {
+	if (Main != null && Main.scaleMode != null) Main.scaleMode.resetSize();
 }
 
 // The source's `startwindow` branch (7624): position only. The window keeps the
@@ -559,6 +581,7 @@ function mmWindowGrow() {
 // is what an un-shrunk port did; the reference port's small box is what the
 // stage is meant to look like.)
 function mmWindowShrink() {
+	if (!mmWinOk) return;
 	if (window != null) window.borderless = false;
 	mmWinStart = false;
 	mmWinCancelDances();
@@ -646,13 +669,13 @@ function stepHit(curStep:Int) {
 	}
 }
 
-// PlayState.hx destroy() for the virtual stage (15782-15790): give the window
-// back - resizable and borderless-free, at the size and position it had when
-// the stage loaded. (The `CppAPI.restoreWindows()`/`setWallpaper('old')` next
-// to it are the ndll calls that are not ported, and the source's
-// PauseSubState.rest* restore is the pause menu's job.)
-function destroy() {
-	if (window == null) return;
+// Source cleanup (15782-15790), plus the player's original display mode.
+// Restore on song end while the state and renderer are still alive; destroy
+// covers early exits/retries too. Both paths share an idempotent cleanup.
+function mmWindowRestore() {
+	if (window == null || !mmWinSaved || mmWinRestored) return;
+	mmWinRestored = true;
+	mmWinOk = false; // late dance/timer callbacks must not touch the window
 	mmWinResize = false;
 	mmWinStart = false;
 	mmWinCancelDances();
@@ -660,11 +683,64 @@ function destroy() {
 		mmWinTween.cancel();
 		mmWinTween = null;
 	}
-	window.resizable = true;
+	FlxG.fullscreen = false;
 	window.maximized = false;
-	window.borderless = false;
-	window.resize(mmWinOgW, mmWinOgH);
+	window.borderless = mmWinWasBorderless;
+	window.resizable = mmWinWasResizable;
+	if (mmWinOgW > 0 && mmWinOgH > 0) window.resize(mmWinOgW, mmWinOgH);
 	window.move(mmWinOgX, mmWinOgY);
+	if (mmWinWasFullscreen) mmWindowRestoreFullscreen();
+	else window.maximized = mmWinWasMaximized;
+	mmWindowRefreshView();
+}
+
+// Lime 8.1.2 handles WINDOW_RESTORE by clearing window.fullscreen. Applying
+// fullscreen in the same frame as unmaximize/border/resize lets those queued
+// events undo the request. Give them time to drain before entering fullscreen,
+// then refresh the renderer after the fullscreen resize events have arrived.
+// Application.onUpdate survives PlayState destruction and a paused transition;
+// a state-owned FlxTimer does not. Capture only the objects this callback needs.
+function mmWindowRestoreFullscreen() {
+	var win = window;
+	var flx = FlxG;
+	var mode = Main.scaleMode;
+	var updates = Application.current.onUpdate;
+	var shared = Script.staticVariables;
+	var key = "mmParanoiaWindowRestore";
+	var frames = 0;
+	var elapsed = 0.0;
+	var attempts = 0;
+	var tick = null;
+	var finish = null;
+	finish = function() {
+		updates.remove(tick);
+		shared.set(key, null);
+		if (!flx.fullscreen || !win.fullscreen) flx.fullscreen = true;
+		if (mode != null) mode.resetSize();
+	};
+	tick = function(deltaMs) {
+		frames++;
+		elapsed += deltaMs;
+		if (frames < 2 || elapsed < 100) return;
+		if (attempts == 0 || ((!flx.fullscreen || !win.fullscreen) && attempts < 3)) {
+			flx.fullscreen = true;
+			attempts++;
+			frames = 0;
+			elapsed = 0;
+			return;
+		}
+		finish();
+	};
+	shared.set(key, finish);
+	updates.add(tick);
+}
+
+function onSongEnd(event) {
+	if (!event.cancelled) mmWindowRestore();
+}
+
+function destroy() {
+	mmWindowRestore();
 }
 
 // PlayState.hx's per-frame angel decay: the shader's spikes are one-shot, the
