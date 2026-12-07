@@ -121,9 +121,8 @@
 //     anchoring a mirrored note by its box *bottom*; see
 //     `mmBulletFrameOffsetY` for the arithmetic.
 //   - `HURTnoteSplashes`: no chart of this mod has a `Hurt Note`.
-//   - the `endstage` / `landstage` desaturation (`Note.hx:107-110` writes
-//     `colorSwap.saturation = -100`): Codename notes have no colour-swap shader
-//     hooked up, and none of the port's scripts wear one.
+//   - `landstage` desaturation (`Note.hx:107-110`): The End's own stage script
+//     supplies its note shader; Golden Land's equivalent remains unported here.
 
 // The stages whose stage JSON says `isPixelStage: true` - exactly the four
 // StrumNote special-cases, and not The End's `endstage`.
@@ -303,6 +302,12 @@ function onInputUpdate(event) {
 		// A poison on another lane cannot change this lane's choice. If this
 		// lane has only hazards, leave the engine's own hazard handling in place.
 		if (first[lane] != null && first[lane] != n) {
+			// CNE 1.0.1 removes duplicate tap heads within 2ms during its input
+			// pass. Keep those eligible: hiding a duplicate makes it survive the
+			// press and miss later (The End has 11 exact duplicate pairs). The
+			// source also handles them together, with a <10ms duplicate window.
+			// Hazards still yield to normal notes even at the same timestamp.
+			if (n.avoid != true && Math.abs(n.strumTime - first[lane].strumTime) <= 2) return;
 			mmInputDeferred.push(n);
 			n.canBeHit = false;
 		}

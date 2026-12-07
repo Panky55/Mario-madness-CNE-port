@@ -1,11 +1,33 @@
-// 'Coin Note' - restores one of Luigi's lives in the "Land" stages. Ported from
-// Mario's Madness (source/PlayState.hx: luigilife++, 'refill' sound). The life
-// counter HUD lives in the stage script; we notify it through PlayState.
+// Note.hx:152-158: coins are optional (`ignoreNote = mustPress`), including
+// during botplay. They remain ordinary hittable notes for manual input; the
+// stage's onNoteHit restores Luigi's life and moves him upwards.
+function onNoteCreation(event) {
+	if (event.noteType == "Coin Note") event.note.extra.set("mmCoinNote", true);
+}
+
+function postCreate() {
+	var ps = PlayState.instance;
+	if (ps == null || ps.strumLines == null) return;
+	for (line in ps.strumLines.members)
+		if (line != null && line.data != null && line.data.type == 1)
+			line.onNoteUpdate.add(mmCoinUpdate);
+}
+
+function mmCoinUpdate(event) {
+	if (event.note != null && event.note.extra.get("mmCoinNote") == true)
+		event.cancelAutoCPUHit();
+}
+
+function onPlayerMiss(event) {
+	if (event.noteType != "Coin Note") return;
+	event.cancel();
+	// CNE returns before deleting a cancelled miss. Delete the passed coin
+	// ourselves so it cannot report another miss on the following frame.
+	var note = event.note;
+	if (note != null && note.strumLine != null) note.strumLine.deleteNote(note);
+}
+
 function onPlayerHit(event) {
 	if (event.noteType != "Coin Note") return;
 	FlxG.sound.play(Paths.sound("refill"));
-	// `Reflect.hasField` is false for every member of a class *instance* on the
-	// cpp build, so this guard was dead there (see PORT_NOTES.md).
-	if (Reflect.field(PlayState.instance, "onCoinNote") != null)
-		Reflect.callMethod(PlayState.instance, Reflect.field(PlayState.instance, "onCoinNote"), []);
 }

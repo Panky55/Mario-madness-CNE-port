@@ -7,8 +7,8 @@
 //   3197-3199   `noCount`/`noHUD`/`specialGameOver` - the engine's READY/SET/GO
 //               are dropped (`onCountdown` cancelled) and camHUD starts at alpha
 //               0 (the chart's own 'Ocultar HUD' 2 brings it back at 9.42s).
-//               `specialGameOver` has no Codename equivalent (a script cannot
-//               swap the game-over substate); noted on the stage, not ported.
+//               `onGameOver` replaces the default substate with the source's
+//               faint / Bowser logo sequence (8911-8959).
 //   3231-3236   `fogblack` ('modstuff/126', a vignette) on camEst, alpha 1.
 //   3238-3253   `lifemetter` - the nine-frame Luigi life meter on camHUD,
 //               alpha 0, 2.2x, screen-centred.
@@ -257,6 +257,10 @@ function mmToFront(obj) {
 	return obj;
 }
 
+function mmOpeningHudParts() {
+	return [healthBar, healthBarBG, scoreTxt, missesTxt, accuracyTxt, iconP1, iconP2];
+}
+
 function postCreate() {
 	// `noHUD = true` (3199) - the chart's 'Ocultar HUD' 2 restores it at 9.42s.
 	if (camHUD != null) camHUD.alpha = 0;
@@ -280,17 +284,33 @@ function postCreate() {
 		mmEnemyY = dad.y;
 		dad.color = 0xFF608B60;
 	}
-	// The source also takes `customHB` (the 'healthBarNEW' frame over the health
-	// bar) to alpha 0 here and back to 1 in case 5. Codename draws its own health
-	// bar and has no such frame, so only the two icons carry that beat.
-	if (iconP1 != null) iconP1.alpha = 0;
-	if (iconP2 != null) iconP2.alpha = 0;
+	// Hide the complete health/score cluster until Luigi's reveal. Hiding only
+	// customHB leaves CNE's fill and score labels visible when camHUD fades in
+	// for the notes at 9.42s. MMhud retains these objects and their alpha.
+	for (s in mmOpeningHudParts()) if (s != null) s.alpha = 0;
 }
 
-// 7511-7516: the meter follows `luigilife` and health is capped at 1.7 for the
-// whole song.
-function postUpdate(elapsed) {
+// 7511-7516: health stops at 1.7 on the source's normal 0-2 bar (85%).
+// Apply this after each hit, before FlxBar.update samples the new health.
+// Clamping only in postUpdate leaves the bar displaying that hit's overshoot
+// for a frame, then snapping back to the cap on the following frame.
+function mmCapHealth() {
 	if (health > 1.7) health = 1.7;
+}
+
+function onPostNoteHit(event) {
+	mmCapHealth();
+}
+
+function update(elapsed) {
+	mmCapHealth();
+}
+
+function postUpdate(elapsed) {
+	// Keep every HUD element hidden until the chart's own reveal event. New
+	// shared HUD sprites use this same camera and inherit the opening fade.
+	if (mmHudOpening && camHUD != null) camHUD.alpha = 0;
+	mmCapHealth();
 	mmLifePlay();
 }
 
@@ -298,7 +318,7 @@ function postUpdate(elapsed) {
 // at 0 lives the player dies. The source's !cpuControlled guard maps to the
 // player strumline's cpu flag (not the always-CPU opponent strumline).
 function beatHit() {
-	if (!mmCanDrain) return;
+	if (mmDrowning || !mmCanDrain) return;
 	if (strumLines.members.length > 1 && strumLines.members[1].cpu) return;
 	if (curBeat < 160 || curBeat % 8 != 0) return;
 	mmLuigiLife -= 1;
@@ -311,6 +331,7 @@ function beatHit() {
 
 // 15641-15653: a hit 'Coin Note' is one life back, capped at 8.
 function onNoteHit(event) {
+	if (mmDrowning) return;
 	if (event.noteType != "Coin Note") return;
 	if (!event.player) return;
 	if (mmLuigiLife >= 8) mmLuigiLife = 8; else mmLuigiLife += 1;
@@ -321,6 +342,12 @@ function onNoteHit(event) {
 // 'Triggers Thalassophobia' 0-8
 // ---------------------------------------------------------------------------
 function onEvent(event) {
+	if (mmDrowning) return;
+	if (event.event.name == "Ocultar HUD") {
+		var mode = Std.parseInt(event.event.params[0]);
+		if (mode == 1 || mode == 2) mmHudOpening = false;
+		return;
+	}
 	if (event.event.name != "Triggers Thalassophobia" && event.event.name != "Triggers Universal") return;
 	var trigger = Std.parseInt(event.event.params[0]);
 	if (trigger == null || Math.isNaN(trigger)) trigger = 0;
@@ -330,12 +357,11 @@ function onEvent(event) {
 			mmGetBlackBar().alpha = 0;
 			// 13893-13903: `if (ClientPrefs.flashing) FlxG.camera.flash(WHITE, 1)`
 			// (the source's else branch never flashes: it just set alpha to 0).
-			// The port takes flashing as on, like
-			// every other stage script here. The engine's own camera flash is
+			// The engine's own camera flash is
 			// sized to the camera's *unzoomed* rect and then scaled by the zoom,
 			// so at this chart's 0.5-0.7 zooms it reads as a white box in the
 			// middle of the screen; a screen-space plate is used instead.
-			mmFlash(FlxColor.WHITE, 1);
+			if (Options.flashingMenu) mmFlash(FlxColor.WHITE, 1);
 		case 1:
 			mmGetBlackBar().alpha = 1;
 		case 2:
@@ -358,9 +384,10 @@ function onEvent(event) {
 			mmCam("follow", [true]);
 			mmCam("zoom", [0.8, 1, 0, FlxEase.quadOut]);
 		case 5:
-			// 13926-13929: the icons and `customHB` fade back in (see postCreate).
-			FlxTween.tween(iconP1, {alpha: 1}, 0.5, {ease: FlxEase.quadInOut});
-			FlxTween.tween(iconP2, {alpha: 1}, 0.5, {ease: FlxEase.quadInOut});
+			// 13926-13929 supplies Luigi's reveal cue. Fade the complete cluster
+			// together so the fill and score cannot appear ahead of the frame.
+			for (s in mmOpeningHudParts()) if (s != null)
+				FlxTween.tween(s, {alpha: 1}, 0.5, {ease: FlxEase.quadInOut});
 		case 6:
 			// 13930-13933: the meter moves 0 -> 50 (up) / 600 -> 550 (down)
 			// and fades in over 2s expoOut, in the source's physical HUD rows.
@@ -376,6 +403,78 @@ function onEvent(event) {
 		case 8:
 			FlxTween.tween(eel, {x: 2000}, 10);
 	}
+}
+
+// PlayState.hx:8870-8885, 8911-8959. Keep the state updating for the faint,
+// tweens and timers, while inCutscene stops chart events, input and gameplay.
+var mmDrowning:Bool = false;
+var mmHudOpening:Bool = true;
+var mmDeathCam:FlxCamera = null;
+
+function onGameOver(event) {
+	event.cancel();
+	if (mmDrowning) return;
+	mmDrowning = true;
+	var ps = PlayState.instance;
+	ps.canDie = false;
+	ps.canPause = false;
+	ps.inCutscene = true;
+	ps.endingSong = true;
+	PlayState.deathCounter += 1;
+	if (ps.vocals != null) ps.vocals.volume = 0;
+	for (line in strumLines.members) {
+		if (line == null) continue;
+		if (line.vocals != null) line.vocals.volume = 0;
+		// Deletion splices the group, so iterate a snapshot, including notes
+		// which have not scrolled into view yet.
+		for (note in line.notes.members.copy())
+			if (note != null) line.deleteNote(note);
+	}
+	ps.executeEvent({name: "Show Song", time: 0, params: ["1", "0"]});
+
+	var bfPos = ps.scripts.get("mmBfPos");
+	var bfZoom = ps.scripts.get("mmBfZoom");
+	var x:Float = bfPos == null ? 1020 : bfPos[0];
+	var y:Float = bfPos == null ? 750 : bfPos[1];
+	var z:Float = bfZoom == null ? 1.3 : bfZoom;
+	mmCam("follow", [false]);
+	mmCam("zoomFollow", [false]);
+	// Cancel an opening pan that might still be waiting for its start delay.
+	mmCam("force", [camFollow.x, camFollow.y]);
+	mmCam("lock", [x + 120, y + 60, 1.5, FlxEase.quadInOut]);
+	mmCam("zoom", [z + 0.4, 1.5, 0, FlxEase.quadInOut]);
+	FlxTween.tween(camHUD, {alpha: 0}, 1, {ease: FlxEase.quadInOut});
+	if (FlxG.sound.music != null)
+		FlxTween.tween(FlxG.sound.music, {volume: 0}, 1, {ease: FlxEase.quadInOut});
+	boyfriend.playAnim("faint", true, "LOCK");
+	new FlxTimer().start(2, function(tmr) { boyfriend.visible = false; });
+
+	// A regular screen camera keeps the source's camOther layer independent
+	// of the HUD's alpha and downscroll mirroring.
+	mmDeathCam = new FlxCamera(0, 0, FlxG.width, FlxG.height);
+	mmDeathCam.bgColor = FlxColor.TRANSPARENT;
+	FlxG.cameras.add(mmDeathCam, false);
+	var logo = new FlxSprite().loadGraphic(Paths.image("modstuff/gameovers/lisreal_bowserlogo"));
+	logo.cameras = [mmDeathCam];
+	logo.scale.set(11, 11);
+	logo.screenCenter();
+	new FlxTimer().start(1.5, function(tmr) {
+		add(logo);
+		FlxG.sound.play(Paths.music("bowlaugh"));
+		FlxTween.tween(logo.scale, {x: 0.58, y: 0.58}, 2.5, {ease: FlxEase.quadIn, onComplete: function(twn) {
+			mmGetBlackBar().visible = true;
+			mmGetBlackBar().alpha = 1;
+			new FlxTimer().start(1.5, function(tmr) { mmRestart(); });
+		}});
+	});
+}
+
+function onSongEnd(event) {
+	if (mmDrowning) event.cancel();
+}
+
+function mmRestart() {
+	FlxG.switchState(new PlayState());
 }
 
 // `FlxG.camera.flash` (see case 0). A 10x-scaled screen-space plate in the

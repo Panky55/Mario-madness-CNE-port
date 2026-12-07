@@ -1,43 +1,54 @@
+import flixel.text.FlxText.FlxTextBorderStyle;
 
-
-// === MM stage triggers (auto) ===
-// 'Triggers The End' - ported from PlayState.hx:13277-13352, together with the
-// stage half of `case 'endstage'` (3631-3676, 4405-4410, 5488-5505, 7896-7900)
-// and the 'Show Song' card this stage swaps for its own sprite (14206-14290).
-//
-// Stage-level behaviour that comes with the case:
-//   3632-3636  `gfGroup.visible = false; noCount = true; noHUD = true;
-//              tvEffect = true; oldTV = true;` - the GF is off stage, the
-//              engine's READY/SET/GO are dropped (onCountdown cancelled) and
-//              camHUD starts at alpha 0.
-//   5488-5505  the HUD pieces the source creates for every other stage are
-//              *hidden* on this one (timeBarBG/timeBar/timeTxt/customHB/
-//              healthBar/iconP1/iconP2), because trigger 2 turns camHUD back on
-//              at 12s and only the notes should be visible then. Of those, the
-//              health bar, the two icons and the three score texts exist here
-//              and are hidden below (the source does not even create the texts
-//              on this stage).
-//   4405-4410  `add(castle0); add(funnylayer0); add(blackBarThingie);
-//              add(linefount); add(elfin);` - all *after* the character groups,
-//              i.e. in front of the fighters. Every sprite in a Codename stage
-//              XML sits below them, so the three the XML already has are lifted
-//              out of the world layer to the front, in that order.
-//   7896-7900  the startCountdown branch makes the 'end' card visible and moves
-//              it to camEst - above the world and the fighters, below camHUD.
-//              The port puts it in the same slot with the front-of-draw-list
-//              placement described in execlassic.hx.
-//   3668-3670  `elfin.setGraphicSize(1280); updateHitbox(); screenCenter();` -
-//              the XML cannot carry those, so they are applied here.
-//
-// The source's TV stack (`tvEffect`/`oldTV`, 3635-3636) *is* ported - see the
-// "The TV shader stack" section below. NOT ported: the two
-// `PauseSubState.muymalo` writes of cases 6/10 (the pause menu's track index,
-// not script-reachable). `linefount` is dead code in the source's *trigger*
-// group - it only ever shows as the stage's own title card, via 'Show Song'.
+// The End: PlayState.hx:3631-3676 / 13277-13352. The three intro cards use
+// the source's unscrolled, unzoomed camEst between the world and camHUD.
+// The curtain stays in the world; the VHS text and notes use camHUD.
+// PauseSubState.muymalo (the source pause menu's track index) is engine-specific.
 
 var mmBlackBar = null;  // the ending curtain (world level in the source)
 var mmLetsago = null;   // 'Lets A Go' card, on camEst in the source
 var mmLinefount = null; // 'mario/costume/endtext', the stage's own title card
+var mmEstCam:FlxCamera = null;
+var mmEstPlaced:Bool = false;
+
+function mmCamW() { return camHUD != null ? camHUD.width : FlxG.width; }
+function mmCamH() { return camHUD != null ? camHUD.height : FlxG.height; }
+
+function mmEst() {
+	if (mmEstCam == null) {
+		mmEstCam = new FlxCamera(0, 0, mmCamW(), mmCamH());
+		mmEstCam.bgColor = FlxColor.TRANSPARENT;
+		mmEstCam.zoom = 1;
+		FlxG.cameras.add(mmEstCam, false);
+		mmEstBelowHud();
+	}
+	return mmEstCam;
+}
+
+// setOrder moves the camera's display surface as well as its list entry.
+// Editing cameras.list alone would leave the cards covering the notes.
+function mmEstBelowHud() {
+	if (mmEstCam == null || mmEstPlaced) return;
+	var list = FlxG.cameras.list;
+	if (list == null || list.indexOf(camHUD) < 0) return;
+	var order:Array<FlxCamera> = [];
+	for (c in list) if (c != mmEstCam) order.push(c);
+	order.insert(order.indexOf(camHUD), mmEstCam);
+	FlxG.cameras.setOrder(order, null);
+	mmEstPlaced = true;
+}
+
+function mmEstSize() {
+	if (mmEstCam == null) return;
+	if (mmEstCam.width != mmCamW()) mmEstCam.width = mmCamW();
+	if (mmEstCam.height != mmCamH()) mmEstCam.height = mmCamH();
+}
+
+function mmEstAdd(spr) {
+	spr.cameras = [mmEst()];
+	add(spr);
+	return spr;
+}
 
 // A screen-space sprite, appended to the draw list (see the header).
 function mmScreen(spr) {
@@ -128,7 +139,7 @@ function mmGetLetsago() {
 		mmLetsago.frames = Paths.getSparrowAtlas("mario/costume/Costume_Letsago");
 		mmLetsago.animation.addByPrefix("go", "Lets A Go", 24, false);
 		mmLetsago.alpha = 0;
-		mmScreen(mmLetsago);
+		mmEstAdd(mmLetsago);
 	}
 	return mmLetsago;
 }
@@ -142,7 +153,7 @@ function mmGetLinefount() {
 		mmLinefount.loadGraphic(Paths.image("mario/costume/endtext")); // no .xml
 		mmLinefount.screenCenter();
 		mmLinefount.visible = false;
-		mmScreen(mmLinefount);
+		mmEstAdd(mmLinefount);
 	}
 	return mmLinefount;
 }
@@ -161,10 +172,7 @@ function mmGetLinefount() {
 // the source feeds `vcr.update()` / `oldFX.update()` (7241/7246) - the wiring
 // promoshow.hx uses.
 //
-// The source also filters its camEst layer; this stage has no camEst camera (the
-// camEst sprites - `letsago`, `linefount`, `elfin` - are screen-space sprites on
-// camGame's draw list, see mmScreen), so camGame and camHUD cover everything the
-// stage draws.
+// The same stack also covers the three intro cards on camEst.
 //
 // `BrightnessContrastShader` (contrastFX) is the one filter of the block that is
 // left out, exactly as in promoshow.hx: nothing on this stage writes its
@@ -188,6 +196,7 @@ function mmShadersAllowed():Bool {
 function mmTvMountAll(s) {
 	if (s == null) return;
 	if (camGame != null) camGame.addShader(s);
+	mmEst().addShader(s);
 	if (camHUD != null) camHUD.addShader(s);
 }
 
@@ -234,13 +243,131 @@ function mmTvTick(elapsed:Float) {
 	if (mmOldFx != null) mmOldFx.data.iTime.value = [mmOldTime];
 }
 
+// PlayState.hx:4837-4840 / 4940-4953 / 5742-5750 / 7440-7446 / 14867-14879.
+var mmVhsScore = null;
+var mmVhsRating = null;
+var mmVhsTime = null;
+var mmVhsDate = null;
+var mmRatingLeft:Float = 0;
+
+function mmHudText(x:Float, y:Float, width:Float, text:String, align:String, outline:Bool) {
+	var t = new FlxText(x, y, width, text, 70);
+	t.setFormat(Paths.font("vcr.ttf"), 70, FlxColor.WHITE, align,
+		outline ? FlxTextBorderStyle.OUTLINE : FlxTextBorderStyle.NONE, FlxColor.BLACK);
+	t.scrollFactor.set(0, 0);
+	t.cameras = [camHUD];
+	add(t);
+	return t;
+}
+
+function mmSetupVhsHud() {
+	if (mmVhsScore != null) return;
+	mmVhsScore = mmHudText(-100, 565, FlxG.width, "", "right", false);
+	mmVhsRating = mmHudText(50, 365, FlxG.width, "", "left", false);
+	mmVhsDate = mmHudText(65, 625, FlxG.width, "SEP.02 97", "left", true);
+	mmVhsDate.color = 0xAAFFFFFF;
+	mmVhsTime = mmHudText(434, 20, 400, "", "center", true);
+	mmVhsTime.borderSize = 2;
+	mmVhsTime.alpha = 0;
+	mmVhsTick(0);
+}
+
+function onSongStart() {
+	// startSong fades in the source clock; camHUD itself is revealed by case 2.
+	if (mmVhsTime != null) FlxTween.tween(mmVhsTime, {alpha: 1}, 0.5);
+}
+
+// Source camHUD does not mirror sprites. CNE 1.0.1's HudCamera draws at
+// height - y - sprite.height in downscroll, so invert that for the text only.
+// Read the current text height: changing a rating or its combo changes its box.
+function mmVhsScreenY(text, y:Float) {
+	text.y = (camHUD != null && camHUD.downscroll)
+		? camHUD.height - y - text.height : y;
+}
+
+function mmVhsTick(elapsed:Float) {
+	if (mmVhsScore == null) return;
+	var ps = PlayState.instance;
+	mmVhsScore.text = "H:" + Std.int(Math.min(ps.health * 100, 200)) + "\nS:" + ps.songScore;
+	if (FlxG.sound.music != null) {
+		var seconds:Int = Std.int(Math.max(0, Math.floor((FlxG.sound.music.length
+			- Math.max(0, Conductor.songPosition)) / 1000)));
+		mmVhsTime.text = Std.int(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + (seconds % 60);
+	}
+	if (mmRatingLeft > 0) {
+		mmRatingLeft -= elapsed;
+		if (mmRatingLeft <= 0) mmVhsRating.text = "";
+	}
+	// 4940-4953 / 5742-5750 keep health, score, date and judgments on their
+	// original rows for either scroll direction. Only timeTxt moves (4851-4853).
+	mmVhsScreenY(mmVhsScore, 565);
+	mmVhsScreenY(mmVhsDate, 625);
+	mmVhsScreenY(mmVhsRating, 365);
+	mmVhsScreenY(mmVhsTime, (camHUD != null && camHUD.downscroll) ? FlxG.height - 45 : 20);
+}
+
+// Note.hx:107-110 and StrumNote.hx:223-226 desaturate both moving notes and
+// receptors (static, pressed and confirm). HSV value stays max(R,G,B), so
+// ordinary luminance grayscale would be darker than the source.
+var mmNoteGray = null;
+function mmGrayArrow(spr) {
+	if (!mmShadersAllowed() || spr == null) return;
+	if (mmNoteGray == null) mmNoteGray = new CustomShader("endNoteGray");
+	spr.shader = mmNoteGray;
+}
+
+function onNoteCreation(event) {
+	mmGrayArrow(event.note);
+}
+
+function onPostStrumCreation(event) {
+	// v1.0.1 sends this after the receptor's frames and static animation load.
+	mmGrayArrow(event.strum);
+}
+
+var mmDarkFade = null;
+function mmFlashingAllowed() { return Options == null || Options.flashingMenu != false; }
+
+function mmDarkIdle() {
+	var d = mmDadChar();
+	if (d == null || d.curCharacter != "costumedark" || !mmFlashingAllowed()) return;
+	if (d.getAnimName() == "idle") {
+		// Source 7487-7490 queues this every idle frame. Keep the newest tween;
+		// earlier ones would write the same alpha before this one overwrites it.
+		if (mmDarkFade != null) mmDarkFade.cancel();
+		mmDarkFade = FlxTween.tween(d, {alpha: 1}, 1.5, {ease: FlxEase.cubeOut});
+	}
+}
+
+function onNoteHit(event) {
+	if (event.cancelled || event.note == null || strumLines == null) return;
+	var line = event.note.strumLine;
+	if (strumLines.members.length > 1 && line == strumLines.members[1]) {
+		// CNE v1.0.1 calls this before applying the hit, just like the source's
+		// popUpScore before combo++. Suppress its ordinary rating/number sprites.
+		event.showRating = false;
+		event.displayRating = false;
+		event.displayCombo = false;
+		if (!event.note.isSustainNote && mmVhsRating != null) {
+			mmVhsRating.text = Std.string(event.rating).toUpperCase() + "\n" + PlayState.instance.combo;
+			mmRatingLeft = 0.7;
+		}
+	} else if (strumLines.members.length > 0 && line == strumLines.members[0]) {
+		// 8613-8624: each dark Mario note flashes him visible, then fades him.
+		var d = mmDadChar();
+		if (d == null || d.curCharacter != "costumedark" || !mmFlashingAllowed()) return;
+		if (mmDarkFade != null) mmDarkFade.cancel();
+		d.alpha = 1;
+		mmDarkFade = FlxTween.tween(d, {alpha: 0}, 0.325, {ease: FlxEase.quadInOut});
+	}
+}
+
 function postCreate() {
 	// 3632: the girlfriend is not on this stage.
 	if (gf != null) gf.visible = false;
 
-	// 5488-5505: see the header. The notes are the one HUD layer that stays. The
-	// three text fields are hidden too: the source never even creates them on
-	// this stage, and their `visible` follows the same branch everywhere else.
+	// 5496-5505: the ordinary health bar and icons are hidden. Replace CNE's
+	// three score labels with the source's VHS health/score, clock and ratings.
 	if (healthBar != null) healthBar.visible = false;
 	if (healthBarBG != null) healthBarBG.visible = false;
 	if (iconP1 != null) iconP1.visible = false;
@@ -248,24 +375,24 @@ function postCreate() {
 	if (scoreTxt != null) scoreTxt.visible = false;
 	if (missesTxt != null) missesTxt.visible = false;
 	if (accuracyTxt != null) accuracyTxt.visible = false;
+	mmSetupVhsHud();
 
-	// 4405-4410 order: `castle0`, `funnylayer0`, the curtain and the 'end' card
-	// are all on camGame there, in that order; `letsago` and `linefount` are
-	// camEst sprites - i.e. above all of them - and `letsago` is created first
-	// (3651 vs 3672), so the card draws on top of the "Lets A Go" one. Both are
-	// built here rather than lazily: the source creates them at load, and the
-	// 4096x4096 atlas should not be decoded mid-song.
+	// 4405-4410: foreground, lamp and curtain cover the cast. The overlay
+	// cards draw Let's a Go, then the title, then elfin (moved to camEst at
+	// song start). Build them at load, including the 4096x4096 animation atlas.
 	if (castle0 != null) mmToFront(castle0);
 	if (funnylayer0 != null) mmToFront(funnylayer0);
 	mmGetBlackBar();
 	if (elfin != null) {
+		elfin.cameras = [mmEst()]; // source 7898-7902, before startSong
+		elfin.visible = true;
 		elfin.setGraphicSize(1280); // 3668-3670, not carried by the XML
 		elfin.updateHitbox();
 		elfin.screenCenter();
-		mmToFront(elfin);
 	}
 	mmGetLetsago();
 	mmGetLinefount();
+	if (elfin != null) mmToFront(elfin);
 
 	// `noHUD = true` (3634).
 	if (camHUD != null) camHUD.alpha = 0;
@@ -276,7 +403,17 @@ function postCreate() {
 }
 
 function postUpdate(elapsed:Float) {
+	mmEstBelowHud();
+	mmEstSize();
 	mmTvTick(elapsed);
+	mmVhsTick(elapsed);
+	mmDarkIdle();
+}
+
+// Source 7898-7902 starts the track immediately rather than spending five
+// crochets behind the intro card. v1.0.1 reads introLength after this hook.
+function onStartCountdown(event) {
+	PlayState.instance.introLength = 0;
 }
 
 // `noCount = true` (3633): the source never builds its 3-2-1-GO sprites for this
