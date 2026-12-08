@@ -19,6 +19,9 @@ var mmHudJitter = {x: 0.0, y: 0.0};
 var mmHudJitterTweens = [];
 var mmHudJitterTimer = null;
 var mmHudColor:Int = 0xFFF42626;
+var mmHudRatingLabels = ["F", "E", "D", "C", "B", "A", "A+", "S", "S+"];
+var mmHudRatingLimits = [0.2, 0.4, 0.5, 0.6, 0.69, 0.7, 0.8, 0.9, 1.0];
+var mmHudRefs = null;
 
 function mmHudBot():Bool {
 	return strumLines != null && strumLines.members.length > 1
@@ -60,6 +63,9 @@ function postCreate() {
 	mmHudStandard = !vhs;
 	mmHudColor = mmHudColour();
 	if (mmHudStandard) {
+		// The shared HUD owns the score line. The default updater otherwise
+		// replaces it every frame, dirtying the text graphic even without a hit.
+		updateRatingStuff = null;
 		var down = camHUD.downscroll;
 		var barRow:Float = (down ? FlxG.height * 0.11 : FlxG.height * 0.89) + 4;
 		healthBar.x = (FlxG.width - healthBar.width) / 2;
@@ -112,6 +118,21 @@ function postCreate() {
 		time: mmHudTime, timeBar: mmHudTimeBar, timeBG: mmHudTimeBG,
 		timeGimmick: function(seconds:Float) mmHudTimeGimmick(seconds)
 	});
+	// Keep the live objects together. Reading these through one local avoids
+	// repeating global lookups and helper calls in the 2025 HScript runtime.
+	mmHudRefs = {
+		state: PlayState.instance, lines: strumLines, sound: FlxG.sound,
+		engine: FlxG, options: Options, stage: mmHudStage, standard: mmHudStandard,
+		score: scoreTxt, time: mmHudTime, bar: mmHudTimeBar, bg: mmHudTimeBG, world: mmHudWorld,
+		offset: mmHudTimeOffset, jitter: mmHudJitter, bot: mmHudBot(), color: mmHudColor,
+		scoreValue: null, missesValue: null, accuracyValue: -999.0, seconds: -1,
+		dirty: true, music: null, lastMusicTime: -1.0, nextMusicTime: -1.0,
+		musicLength: -1.0, songOffset: 0.0, timeOffset: 0.0, wasVisible: false,
+		down: null, cameraHeight: -1.0, screenHeight: -1.0, jitterX: 0.0, jitterY: 0.0,
+		scoreCamera: null, timeCamera: null, bgCamera: null, barCamera: null,
+		scoreY: 0.0, timeX: 0.0, timeY: 0.0, worldY: 0.0,
+		bgX: 0.0, bgY: 0.0, barX: 0.0, barY: 0.0
+	};
 	mmHudTick();
 }
 
@@ -126,49 +147,110 @@ function mmHudLoadFrame() {
 
 function mmHudRating(value:Float):String {
 	if (value < 0) return "?";
-	var labels = ["F", "E", "D", "C", "B", "A", "A+", "S", "S+"];
-	var limits = [0.2, 0.4, 0.5, 0.6, 0.69, 0.7, 0.8, 0.9, 1.0];
-	for (i in 0...limits.length) if (value < limits[i]) return labels[i];
+	for (i in 0...mmHudRatingLimits.length) if (value < mmHudRatingLimits[i]) return mmHudRatingLabels[i];
 	return "SS+";
 }
 
 function mmHudTick() {
-	if (mmHudTime == null) return;
-	var ps = PlayState.instance;
-	var color = mmHudColour();
-	if (mmHudStandard) {
-		mmHudLoadFrame();
+	var h = mmHudRefs;
+	if (h == null) return;
+	var hud = camHUD;
+	// All-Stars hides the whole camera during its intros. Refresh on the first
+	// visible frame; hidden text and progress cannot affect those cutscenes.
+	if (h.stage == "allfinal" && (!hud.visible || hud.alpha <= 0)) return;
+	var layout = h.down != hud.downscroll || h.cameraHeight != hud.height
+		|| h.screenHeight != h.engine.height || h.jitterX != h.jitter.x || h.jitterY != h.jitter.y
+		|| h.scoreCamera != h.score.cameras[0] || h.timeCamera != h.time.cameras[0];
+	var bot = h.lines.members.length > 1 && h.lines.members[1] != null && h.lines.members[1].cpu;
+	if (bot != h.bot) {
+		h.bot = bot;
+		h.color = mmHudColour();
+		mmHudColor = h.color;
+		if (h.standard) mmHudLoadFrame();
+		if (h.bar != null) h.bar.createFilledBar(FlxColor.BLACK, h.color);
+	}
+	if (h.standard) {
+		var ps = h.state;
 		var acc:Float = ps.accuracy;
-		scoreTxt.text = "Score: " + ps.songScore + "      Misses: " + ps.misses + "      Rating: " + mmHudRating(acc)
-			+ (acc < 0 ? "" : " (" + Math.floor(acc * 100) + "%)");
-		scoreTxt.color = color;
-		var scoreRow:Float = (camHUD.downscroll ? FlxG.height * 0.11 : FlxG.height * 0.89) + 36;
-		scoreTxt.y = mmHudScreenY(scoreTxt, scoreRow);
+		var score = ps.songScore;
+		var misses = ps.misses;
+		if (score != h.scoreValue || misses != h.missesValue || acc != h.accuracyValue) {
+			var rating = mmHudRating(acc);
+			h.score.text = "Score: " + score + "      Misses: " + misses + "      Rating: " + rating
+				+ (acc < 0 ? "" : " (" + Math.floor(acc * 100) + "%)");
+			h.scoreValue = score;
+			h.missesValue = misses;
+			h.accuracyValue = acc;
+			layout = true;
+		}
+		if (h.score.color != h.color) h.score.color = h.color;
 	}
-	var music = FlxG.sound.music;
+	var music = h.sound.music;
 	if (music != null && music.length > 0) {
-		var now = Math.max(0, music.time - Options.songOffset);
-		var total = Math.max(1, music.length + mmHudTimeOffset.value * 1000);
-		var seconds:Int = Std.int(Math.max(0, Math.floor((music.length - now) / 1000 + mmHudTimeOffset.value)));
-		mmHudTime.text = mmHudWorld != null ? Std.string(seconds)
-			: Std.int(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + (seconds % 60);
-		if (mmHudTimeBar != null) mmHudTimeBar.value = Math.max(0, Math.min(1, now / total));
+		var now = music.time - h.options.songOffset;
+		if (now < 0) now = 0;
+		var length = music.length;
+		var total = length + h.offset.value * 1000;
+		if (total < 1) total = 1;
+		var remaining = (length - now) / 1000 + h.offset.value;
+		var seconds:Int = remaining <= 0 ? 0 : Std.int(remaining);
+		if (seconds != h.seconds) {
+			h.seconds = seconds;
+			h.time.text = h.world != null ? Std.string(seconds)
+				: Std.int(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + (seconds % 60);
+			layout = true;
+		}
+		if (h.bar != null) {
+			var progress = now / total;
+			h.bar.value = progress > 1 ? 1 : progress;
+		}
+		if (h.stage == "allfinal") {
+			// FlxBar displays discrete divisions. The remaining-time label and
+			// fill have no visible change before these audio-clock deadlines.
+			h.music = music; h.lastMusicTime = music.time; h.musicLength = length;
+			h.songOffset = h.options.songOffset; h.timeOffset = h.offset.value;
+			h.nextMusicTime = seconds > 0 ? length + h.timeOffset * 1000 - seconds * 1000 + h.songOffset : 1e30;
+			if (h.bar != null && now < total) {
+				var division = Std.int((now / total) * h.bar.numDivisions) + 1;
+				var nextFill = total * division / h.bar.numDivisions + h.songOffset;
+				if (nextFill < h.nextMusicTime) h.nextMusicTime = nextFill;
+			}
+			h.dirty = false;
+		}
 	}
-	var row:Float = camHUD.downscroll ? FlxG.height - 45 : (mmHudWorld != null ? 44 : 20);
-	mmHudTime.x = 434 + mmHudJitter.x;
-	mmHudTime.y = mmHudScreenY(mmHudTime, row + mmHudJitter.y);
-	if (mmHudWorld != null) mmHudWorld.y = mmHudScreenY(mmHudWorld, row - 24);
-	if (mmHudTimeBar != null) {
-		if (color != mmHudColor) mmHudTimeBar.createFilledBar(FlxColor.BLACK, color);
-		mmHudTime.color = color;
-		mmHudTimeBG.x = 434 + mmHudJitter.x;
-		mmHudTimeBG.y = mmHudScreenY(mmHudTimeBG, row + mmHudTime.height / 4 + mmHudJitter.y);
-		mmHudTimeBar.x = mmHudTimeBG.x + 4;
-		mmHudTimeBar.y = mmHudScreenY(mmHudTimeBar, row + mmHudTime.height / 4 + 4 + mmHudJitter.y);
-		mmHudTimeBG.alpha = mmHudTimeBar.alpha;
-		mmHudTimeBG.visible = mmHudTimeBar.visible;
+	if (h.bar != null && (h.bgCamera != h.bg.cameras[0] || h.barCamera != h.bar.cameras[0])) layout = true;
+	if (layout) {
+		h.down = hud.downscroll;
+		h.cameraHeight = hud.height;
+		h.screenHeight = h.engine.height;
+		h.jitterX = h.jitter.x; h.jitterY = h.jitter.y;
+		h.scoreCamera = h.score.cameras[0]; h.timeCamera = h.time.cameras[0];
+		var row:Float = h.down ? h.screenHeight - 45 : (h.world != null ? 44 : 20);
+		if (h.standard) h.scoreY = mmHudScreenY(h.score, (h.down ? h.screenHeight * 0.11 : h.screenHeight * 0.89) + 36);
+		h.timeX = 434 + h.jitterX;
+		h.timeY = mmHudScreenY(h.time, row + h.jitterY);
+		if (h.world != null) h.worldY = mmHudScreenY(h.world, row - 24);
+		if (h.bar != null) {
+			h.bgCamera = h.bg.cameras[0]; h.barCamera = h.bar.cameras[0];
+			h.bgX = h.timeX;
+			h.bgY = mmHudScreenY(h.bg, row + h.time.height / 4 + h.jitterY);
+			h.barX = h.bgX + 4;
+			h.barY = mmHudScreenY(h.bar, row + h.time.height / 4 + 4 + h.jitterY);
+		}
 	}
-	mmHudColor = color;
+	if (h.standard && h.score.y != h.scoreY) h.score.y = h.scoreY;
+	if (h.time.x != h.timeX) h.time.x = h.timeX;
+	if (h.time.y != h.timeY) h.time.y = h.timeY;
+	if (h.world != null && h.world.y != h.worldY) h.world.y = h.worldY;
+	if (h.bar != null) {
+		if (h.time.color != h.color) h.time.color = h.color;
+		if (h.bg.x != h.bgX) h.bg.x = h.bgX;
+		if (h.bg.y != h.bgY) h.bg.y = h.bgY;
+		if (h.bar.x != h.barX) h.bar.x = h.barX;
+		if (h.bar.y != h.barY) h.bar.y = h.barY;
+		h.bg.alpha = h.bar.alpha;
+		h.bg.visible = h.bar.visible;
+	}
 }
 
 function onStartSong() {
@@ -176,7 +258,40 @@ function onStartSong() {
 }
 
 function postUpdate(elapsed) {
+	var h = mmHudRefs;
+	if (h == null) return;
+	if (h.stage == "allfinal") {
+		var hud = camHUD;
+		if (!hud.visible || hud.alpha <= 0) {
+			h.wasVisible = false;
+			return;
+		}
+		// The frame's opacity still follows native tweens on every frame.
+		if (h.bg.alpha != h.bar.alpha) h.bg.alpha = h.bar.alpha;
+		if (h.bg.visible != h.bar.visible) h.bg.visible = h.bar.visible;
+		var music = h.sound.music;
+		var time = music == null ? -1 : music.time;
+		if (!h.dirty && h.wasVisible && music == h.music && music != null
+			&& time >= h.lastMusicTime && (time == h.lastMusicTime || time < h.nextMusicTime)
+			&& music.length == h.musicLength && h.options.songOffset == h.songOffset && h.offset.value == h.timeOffset
+			&& h.down == hud.downscroll && h.cameraHeight == hud.height && h.screenHeight == h.engine.height
+			&& h.bot == (h.lines.members.length > 1 && h.lines.members[1] != null && h.lines.members[1].cpu)
+			&& h.scoreCamera == h.score.cameras[0]
+			&& h.timeCamera == h.time.cameras[0] && h.bgCamera == h.bg.cameras[0] && h.barCamera == h.bar.cameras[0]) return;
+		h.wasVisible = true;
+	}
 	mmHudTick();
+}
+
+function onPostNoteHit(event) {
+	var h = mmHudRefs;
+	if (h != null && h.stage == "allfinal" && event.player && !event.cancelled
+		&& (event.countScore || event.accuracy != null)) h.dirty = true;
+}
+
+function onPlayerMiss(event) {
+	var h = mmHudRefs;
+	if (h != null && h.stage == "allfinal") h.dirty = true;
 }
 
 function mmHudFadeTime(alpha:Float, seconds:Float, ease) {
@@ -191,6 +306,7 @@ function onSongEnd(event) {
 
 function onEvent(event) {
 	if (mmHudTime == null) return;
+	if (mmHudRefs != null) mmHudRefs.dirty = true;
 	var name = event.event.name;
 	var universal = name == "Triggers Universal";
 	var trigger = Std.parseInt(event.event.params[0]);

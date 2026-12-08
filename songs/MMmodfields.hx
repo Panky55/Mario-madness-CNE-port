@@ -119,6 +119,10 @@ var _lastStep = -1;
 var _loaded = false; // the song's timeline has been read
 var _off = false;    // ... and there was none - stop looking
 var _started = false;
+var _horizontalOnly = true;
+var _horizontalSetsOnly = true;
+var _horizontalNextStep:Float = -1;
+var _horizontalIntroLeft:Float = 2.2;
 
 // ── per-field / per-lane state ───────────────────────────────────────────────
 var _base = [];        // [fw][lane] -> {x, y, sx, sy, ss}
@@ -233,6 +237,8 @@ function _easeOf(style) {
 }
 
 function _pushOne(start, end, name, value, style, player) {
+	if (name != 'transformX') _horizontalOnly = false;
+	if (style != null) _horizontalSetsOnly = false;
 	var e = {
 		id: _idOf(name, player),
 		start: start,
@@ -258,6 +264,7 @@ function _push(start, end, name, value, style, player) {
 
 // `ModManager.setValue(mod, val, player)` - no step, in effect from load
 function _setNow(name, value, player) {
+	if (name != 'transformX') _horizontalOnly = false;
 	if (player == -1) {
 		_vals[_idOf(name, 0)] = value;
 		_vals[_idOf(name, 1)] = value;
@@ -327,6 +334,11 @@ function _prepIds() {
 // ── per-frame ────────────────────────────────────────────────────────────────
 
 function postUpdate(elapsed) {
+	// All-Stars has four queueSets and no continuous modifiers. Once CNE's
+	// receptor intro tweens finish (at most 2.1s), nothing changes until the
+	// next queued set. Keep the normal path for eased or other modifiers.
+	if (_started && _horizontalOnly && _horizontalSetsOnly
+		&& _horizontalIntroLeft <= 0 && Conductor.curStepFloat < _horizontalNextStep) return;
 	var ps = PlayState.instance;
 	if (ps == null) return;
 	if (!_loaded && !_off) {
@@ -351,8 +363,39 @@ function postUpdate(elapsed) {
 		_prepIds();
 		_started = true;
 	}
+	if (_horizontalOnly && _horizontalSetsOnly) {
+		var current = Conductor.curStepFloat;
+		if (current >= _horizontalNextStep) {
+			_evaluate(current);
+			_nextHorizontalSet();
+		}
+		_horizontalIntroLeft -= elapsed;
+		_applyHorizontal();
+		if (_horizontalIntroLeft <= 0) postUpdate = null;
+		return;
+	}
 	_evaluate(Conductor.curStepFloat);
 	_apply();
+}
+
+function _nextHorizontalSet() {
+	_horizontalNextStep = 1e30;
+	for (step in (_lastStep + 1)..._atStep.length) {
+		if (_atStep[step] != null) {
+			_horizontalNextStep = step;
+			break;
+		}
+	}
+}
+
+// Once the receptor intro is settled, the four All-Stars sets only need the
+// conductor's step events. CNE then skips this script's frame callback entirely.
+function stepHit(curStep:Int) {
+	if (!_started || !_horizontalOnly || !_horizontalSetsOnly || _horizontalIntroLeft > 0
+		|| curStep < _horizontalNextStep) return;
+	_evaluate(curStep);
+	_applyHorizontal();
+	_nextHorizontalSet();
 }
 
 // Capture x/scale/speed when strums exist; derive the settled y from chart data,
@@ -469,7 +512,31 @@ function _bandAdjust(yPos, start, end) {
 	return _clamp(_scale(yPos, start, end, 0, -1), -1, 0);
 }
 
+// All-Stars only changes horizontal offsets. Avoid evaluating every unused
+// modifier and allocating its HScript locals on every frame of the song.
+function _applyHorizontal() {
+	for (fw in 0...2) {
+		var base = _base[fw];
+		if (base == null) continue;
+		var line = strumLines.members[FW_LINE[fw]];
+		if (line == null) continue;
+		var shift = _vals[I_TX[fw]];
+		for (lane in 0...line.members.length) {
+			var s = line.members[lane];
+			var b = base[lane];
+			if (s == null || b == null) continue;
+			var x = b.x + shift;
+			if (s.x != x) s.x = x;
+			if (s.y != b.y) s.y = b.y;
+		}
+	}
+}
+
 function _apply() {
+	if (_horizontalOnly) {
+		_applyHorizontal();
+		return;
+	}
 	var time = _timeSec();
 	var beatAmt = _beatAmount();
 	var h = FlxG.height;

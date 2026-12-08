@@ -1,3 +1,6 @@
+import flixel.addons.display.FlxBackdrop;
+import funkin.game.GameOverSubstate;
+
 // Ported from PlayState.hx beatHit() (case 'allfinal').
 // The pupils sway is driven by "whoever is singing", which the source reads
 // from the section's mustHitSection. Codename's chart has no such field, so
@@ -198,6 +201,7 @@ function mmFullImage(path:String, alpha:Float) {
 	s.updateHitbox();
 	s.screenCenter();
 	s.alpha = alpha;
+	s.active = false;
 	return mmOverlay(s);
 }
 
@@ -216,6 +220,7 @@ function mmGetBlack():FunkinSprite {
 		mmBlack = new FunkinSprite(0, 0);
 		mmBlack.makeGraphic(FlxG.width, FlxG.height, FlxColor.BLACK);
 		mmBlack.scale.set(10, 10); // source's setGraphicSize(width * 10)
+		mmBlack.active = false;
 		mmOverlay(mmBlack);
 	}
 	return mmBlack;
@@ -234,11 +239,7 @@ var mmGameOver:FunkinSprite = null;
 // --------------------------------------------------------------------------
 // World extras
 // --------------------------------------------------------------------------
-var mmSky:FunkinSprite = null; // act2 scrolling backdrop (source's FlxBackdrop)
-// The source moves act2Sky with a tweened `velocity` (FlxBackdrop integrates it
-// itself). A bare Float cannot be tweened, so the speed lives in a holder and
-// `update()` integrates it - which is exactly what the FlxBackdrop did.
-var mmSkyVelObj = {v: 100.0};
+var mmSky:FlxBackdrop = null;
 var mmSkyTween = null;
 var mmFloaters = [];
 // The source hides the whole act4Floaters group at 4/7, so objects spawned
@@ -355,6 +356,7 @@ function mmBuildAllStars() {
 	mmGameOver.loadGraphic(Paths.image("mario/allfinal/act4/Act_4_FINALE_Gameover"));
 	mmGameOver.screenCenter();
 	mmGameOver.alpha = 0;
+	mmGameOver.active = false;
 	mmOverlay(mmGameOver);
 	// The source's act2WhiteFlash is a *stage* sprite, not a HUD/overlay one:
 	// it does `add(act2Stat); add(act2WhiteFlash);`, so it lives in the world
@@ -368,6 +370,7 @@ function mmBuildAllStars() {
 	if (act2Stat != null && act2Stat.width > 0) flashScale = (act2Stat.width * 10) / FlxG.width;
 	mmWhiteFlash.scale.set(flashScale, flashScale);
 	mmWhiteFlash.alpha = 0;
+	mmWhiteFlash.active = false;
 	mmWhiteFlash.scrollFactor.set(1, 1);
 	// Source: add(act2Stat); add(act2WhiteFlash) -> the flash is part of the world
 	// layer, right after the static.
@@ -379,9 +382,15 @@ function mmBuildAllStars() {
 	// what the previous version of this code did. It now runs once, at script
 	// load, i.e. inside the song's loading phase - see mmPreloadAll() below.
 
-	mmSky = new FunkinSprite(-500, -300);
-	mmSky.loadGraphic(Paths.image("mario/allfinal/act2/act2_scroll1"));
+	// Source: a repeating sky whose world position keeps advancing even while
+	// hidden. FlxBackdrop tiles at draw time without wrapping its own x, so the
+	// 2/8 position tween cannot fight a manual wrap and snap back by a tile.
+	mmSky = new FlxBackdrop(Paths.image("mario/allfinal/act2/act2_scroll1"), FlxAxes.X);
+	mmSky.x = -500;
+	mmSky.y = -300;
 	mmSky.scrollFactor.set(0.3, 0.3);
+	mmSky.velocity.set(100, 0);
+	mmSky.visible = false;
 	add(mmSky);
 
 	mmBuildIcons();
@@ -629,7 +638,7 @@ function mmSkyTo(target:Float, dur:Float, ease) {
 		mmSkyTween.cancel();
 		mmSkyTween = null;
 	}
-	mmSkyTween = FlxTween.tween(mmSkyVelObj, {v: target}, dur, {ease: ease, onComplete: function(twn) {
+	mmSkyTween = FlxTween.tween(mmSky.velocity, {x: target}, dur, {ease: ease, onComplete: function(twn) {
 		mmSkyTween = null;
 	}});
 }
@@ -868,7 +877,11 @@ function mmSpawnFloater() {
 		FlxTween.tween(o, {angle: o.angle + FlxG.random.int(90, 360)}, speed);
 	else
 		FlxTween.tween(o, {angle: o.angle - FlxG.random.int(90, 360)}, speed);
-	FlxTween.tween(o, {x: -450}, speed, {onComplete: function(twn) { o.destroy(); mmFloaters.remove(o); }});
+	FlxTween.tween(o, {x: -450}, speed, {onComplete: function(twn) {
+		remove(o, true);
+		mmFloaters.remove(o);
+		o.destroy();
+	}});
 }
 
 function mmStartFloaters() {
@@ -893,6 +906,15 @@ function mmAllStarsInit() {
 		act3UltraHead2, act3UltraPupils, act3BFPipe];
 	mmAct4BG = [act4Stat, act4Ripple];
 	mmAct4BG2 = [act4Pipe2, act4Memory1, act4Memory2];
+	// BGSprite.new in the source sets active=false whenever animArray is null.
+	// The XML loader leaves these plain images active, making FunkinSprite
+	// search for a nonexistent animation loop on every frame of every act.
+	// FlxTween still moves/fades inactive sprites through its own manager.
+	for (s in [act1Sky, act1Skyline, act1Buildings, act1Floor, act1FG, act1Gradient,
+		act2PipesFar, act2Gradient, act2PipesMiddle, act2PipesClose, act2LPipe, act2WPipe, act2YPipe, act2BFPipe,
+		act3UltraArm, act3BFPipe, act3Spotlight, act4Pipe1, act4Memory1, act4Memory2, act4Spotlight]) {
+		if (s != null) s.active = false;
+	}
 
 	// The source sets this pivot in its stage-creation block; the XML has no
 	// origin attribute, so it has to be set here.
@@ -1485,6 +1507,11 @@ function mmAct4Trig(v:Int) {
 			act4Stat.x += 150; act4Stat.y += 75;
 		case 7:
 			mmFlash(FlxColor.RED, 1);
+			// The source's huge red world sprite is meant to fill this shot.
+			// At the ending's 0.1 zoom its finite edges can enter CNE's view.
+			// Fill the camera behind the death animation as well, so the red
+			// stays solid while the world zooms out and camEst's text stays fixed.
+			camGame.bgColor = FlxColor.RED;
 			mmWhiteFlash.color = FlxColor.RED;
 			mmWhiteFlash.visible = true;
 			mmWhiteFlash.alpha = 1;
@@ -1556,6 +1583,8 @@ function mmSwitchIcon(name:String) {
 	if (mmIconA42 != null) mmIconA42.visible = (name == "peachex");
 }
 
+var mmLossCharacter:String = "bfASdeath";
+
 function mmGameOverChar(v:Int) {
 	// 10351-10353: the per-act game-over character. The fork writes Psych's
 	// global `GameOverSubstate.characterName`; Codename asks the dying character
@@ -1564,22 +1593,30 @@ function mmGameOverChar(v:Int) {
 	// the same hook meatworld.hx's mmGameOver and luigiout.hx's case 9 use. The
 	// act's default (`bfASdeath`, the source's create() line 3680) comes from
 	// songs/MMcamera.hx's game-over table; this is the group-6 switch above it.
-	if (boyfriend == null) return;
-	boyfriend.gameOverCharacter = (v == 0) ? "bfASdeath" : "gfASdeath";
+	mmLossCharacter = (v == 0) ? "bfASdeath" : "gfASdeath";
+	var live = mmBf();
+	if (live != null) live.gameOverCharacter = mmLossCharacter;
+}
+
+function onGameOver(event) {
+	if (event.cancelled) return;
+	GameOverSubstate.script = "data/gameover/all-stars";
+	event.deathCharID = mmLossCharacter;
+	event.isPlayer = true;
+	// Psych passes BF's screen position into GameOverSubstate, then applies
+	// the death character's special placement there. Recover that position
+	// from CNE's character offsets and the current camera scroll.
+	var live = mmBf();
+	if (live != null) {
+		event.x = live.x - mmSideK(live) * live.globalOffset.x - camGame.scroll.x * live.scrollFactor.x;
+		event.y = live.y + live.globalOffset.y - camGame.scroll.y * live.scrollFactor.y;
+	}
 }
 
 // --------------------------------------------------------------------------
-// Per-frame: scrolling backdrop, icons
+// Per-frame: icons (the backdrop integrates its velocity natively)
 // --------------------------------------------------------------------------
 function update(elapsed:Float) {
-	if (mmSky != null) {
-		if (mmSky.visible) {
-			mmSky.x += mmSkyVelObj.v * elapsed;
-			if (mmSky.x > 0) mmSky.x -= mmSky.width;
-			if (mmSky.x < -mmSky.width * 2) mmSky.x += mmSky.width;
-		}
-	}
-
 	// iconLG/iconW4/iconY0 hug the opponent icon (source update()).
 	if (iconP2 != null && mmIconLG != null && mmIconLG.visible) {
 		var hp = (PlayState.instance != null) ? Reflect.getProperty(PlayState.instance, "health") : null;

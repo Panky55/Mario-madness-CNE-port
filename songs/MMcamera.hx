@@ -77,6 +77,10 @@ var MM_START_CAM =
 var mmStartCam = null;
 var mmSawMove = false;
 var mmInitDone = false;
+var mmAppliedInMove = false;
+var mmAllStars = false;
+var mmCameraRevision = 0;
+var mmAllStarsCache = null;
 
 // FOLLOWCHARS / ZOOMCHARS (PlayState.hx). While `mmFollow` is false the section
 // target is ignored and the camera is driven by `mmOv` instead.
@@ -182,6 +186,12 @@ function mmOgnSong():Bool {
 function mmInit() {
 	mmInitDone = true;
 	var st = mmStageName();
+	mmAllStars = st == "allfinal";
+	if (mmAllStars) mmAllStarsCache = {
+		state: PlayState.instance, camera: FlxG.camera, line: null, revision: -1,
+		still: false, fast: false, x: 0.0, y: 0.0, zoom: 0.0,
+		follow: true, zoomFollow: true, blockZoom: false, gfDad: false, gfBf: false
+	};
 	if (st == null || st == "") return;
 	for (row in MM_CAM.split(";")) {
 		var f = row.split("|");
@@ -645,6 +655,7 @@ function mmWhoFor(strumLine) {
 // (`camFollowPos.x = ...`): the legacy branch snaps and releases on the next
 // step, so the snapped position is still applied for a frame.
 function mmLockTo(px:Float, py:Float, seconds:Float, ease) {
+	mmCameraRevision++;
 	if (!mmLocked()) {
 		if (camFollow != null) {
 			mmOv.x = camFollow.x;
@@ -678,6 +689,7 @@ function mmLocked():Bool {
 // easing towards the pinned point, which is what the source gets from its own
 // camFollowPos lerp.
 function mmForcePos(px:Float, py:Float, snap:Bool) {
+	mmCameraRevision++;
 	if (snap) {
 		// The fork's `snapCamFollowToPos(x, y)` writes camFollowPos itself, i.e.
 		// the point the camera is already following - an instant jump, not a
@@ -700,6 +712,7 @@ function mmForcePos(px:Float, py:Float, snap:Bool) {
 // the camera back on the next frame, so hand it the live point first (the source
 // just stops overwriting camFollow).
 function mmReleaseForce() {
+	mmCameraRevision++;
 	if (mmPosTween != null) { mmPosTween.cancel(); mmPosTween = null; }
 	if (camFollow != null) {
 		mmOv.x = camFollow.x;
@@ -772,6 +785,7 @@ function mmCurY():Float {
 // `{startDelay: delay}`, so our lock only takes the camera when the delay is up
 // (until then FOLLOWCHARS keeps driving it).
 function mmLockToDelay(px, py, sec, delay, ease) {
+	mmCameraRevision++;
 	if (delay == null || delay <= 0) { mmLockTo(px, py, sec, ease); return; }
 	mmPendLock = {px: px, py: py, sec: sec, delay: delay, t: 0.0, ease: ease};
 }
@@ -781,6 +795,7 @@ function mmLockToDelay(px, py, sec, delay, ease) {
 // camGame.zoom and defaultCamZoom with the same curve); without one it keeps
 // the linear ramp stepped from mmStepOverride.
 function mmZoomDriveTo(z, sec, delay, ease) {
+	mmCameraRevision++;
 	var from = (mmZoomDrive != null) ? mmZoomVal.v : ((defaultCamZoom != null) ? defaultCamZoom : z);
 	if (mmZoomTween != null) {
 		mmZoomTween.cancel();
@@ -808,6 +823,7 @@ function mmZoomDriveTo(z, sec, delay, ease) {
 // Stops a zoom drive (eased or not) so the stored per-character zoom / a
 // 'Set Cam Zoom' value takes the zoom back over.
 function mmZoomStop() {
+	mmCameraRevision++;
 	if (mmZoomTween != null) {
 		mmZoomTween.cancel();
 		mmZoomTween = null;
@@ -817,6 +833,10 @@ function mmZoomStop() {
 
 // Absolute per-character camera values (source's DAD_CAM_X/Y + DAD_ZOOM).
 function mmSetCam(who:String, x:Float, y:Float, z) {
+	var previous = who == "dad" ? mmDadPos : (who == "bf" ? mmBfPos : mmGfPos);
+	var previousZoom = who == "dad" ? mmDadZoom : (who == "bf" ? mmBfZoom : mmGfZoom);
+	if (previous != null && previous[0] == x && previous[1] == y && (z == null || previousZoom == z)) return;
+	mmCameraRevision++;
 	if (who == "dad") { mmDadPos = [x, y]; if (z != null) mmDadZoom = z; }
 	else if (who == "bf") { mmBfPos = [x, y]; if (z != null) mmBfZoom = z; }
 	else { mmGfPos = [x, y]; if (z != null) mmGfZoom = z; }
@@ -832,11 +852,13 @@ function mmCamPos(who:String) {
 }
 
 function mmSetCamX(who:String, x:Float) {
+	mmCameraRevision++;
 	var p = mmCamPos(who);
 	if (p != null) p[0] = x;
 }
 
 function mmSetCamY(who:String, y:Float) {
+	mmCameraRevision++;
 	var p = mmCamPos(who);
 	if (p != null) p[1] = y;
 }
@@ -916,11 +938,12 @@ function mmPreSong():Bool {
 function mmApply() {
 	if (!mmInitDone) mmInit(); // safety net if postCreate never fired
 	if (!mmActive) return;
-	if (mmPreSong()) return;
+	if (mmStartCam != null && mmPreSong()) return;
+	var locked = mmOvTo != null;
 	// FOLLOWCHARS going false freezes camFollowPos where it is (the source just
 	// stops lerping it), so seed our override from the live camera first -
 	// otherwise a stale lock position would make the camera jump.
-	if (!mmFollow && mmFollowPrev && !mmLocked() && camFollow != null) {
+	if (!mmFollow && mmFollowPrev && !locked && camFollow != null) {
 		mmOv.x = camFollow.x;
 		mmOv.y = camFollow.y;
 	}
@@ -928,13 +951,13 @@ function mmApply() {
 	var px = null;
 	var py = null;
 	var eff:Int = mmTarget;
-	if (mmLocked()) {
+	if (locked) {
 		px = mmOv.x;
 		py = mmOv.y;
 	} else {
 		if (mmFollow) {
-			eff = mmEffectiveTarget();
-			var pos = mmPosFor(eff);
+			eff = mmTarget == 1 ? (mmGFSingBF ? 2 : 1) : (mmGFSingDad ? 2 : 0);
+			var pos = eff == 1 ? mmBfPos : (eff == 2 ? mmGfPos : mmDadPos);
 			if (pos != null) { px = pos[0]; py = pos[1]; }
 		} else {
 			px = mmOv.x;
@@ -951,7 +974,7 @@ function mmApply() {
 		// camGame.zoom back to the character's own zoom - the source's ZOOMCHARS.
 		if (mmZoomDrive.done) mmZoomDrive = null;
 	} else if (mmZoomFollow) {
-		var z = mmZoomFor(eff);
+		var z = eff == 1 ? mmBfZoom : (eff == 2 ? mmGfZoom : mmDadZoom);
 		if (z != null) {
 			defaultCamZoom = z;
 			// CnE applies `defaultCamZoom` to camGame.zoom in its own update, but
@@ -968,7 +991,7 @@ function mmApply() {
 	// Abandoned's fountain row (PlayState.hx:8060-8063). The source recomputes
 	// DAD_CAM_Y *below* the block above, so the write belongs here: a frame's
 	// camera still reads the value the previous frame produced.
-	mmFountainCam();
+	if (PlayState.SONG.stage == "wetworld") mmFountainCam();
 }
 
 // Is CnE itself lerping camGame.zoom toward defaultCamZoom this frame?
@@ -983,7 +1006,7 @@ function mmZoomLerp():Float {
 	var ps = PlayState.instance;
 	if (ps != null) {
 		var l = Reflect.field(ps, "camGameZoomLerp");
-		if (l != null) return Std.parseFloat(Std.string(l));
+		if (l != null) return l;
 	}
 	return 0.05;
 }
@@ -999,23 +1022,61 @@ function mmEffectiveTarget():Int {
 function onCameraMove(event) {
 	if (!mmInitDone) mmInit();
 	if (!mmActive) return;
+	var cached = mmAllStarsCache;
+	if (cached != null) {
+		// Absolute framing stays fixed between section/note/act changes. Reuse
+		// that point; CNE still performs its normal camera smoothing and zoom.
+		if (cached.still && cached.revision == mmCameraRevision && cached.line == event.strumLine
+			&& cached.follow == mmFollow && cached.zoomFollow == mmZoomFollow && cached.blockZoom == mmBlockZoom
+			&& cached.gfDad == mmGFSingDad && cached.gfBf == mmGFSingBF) {
+			event.position.x = cached.x;
+			event.position.y = cached.y;
+			cached.fast = true;
+			return;
+		}
+		// A finishing drive must hand back to the character target next frame.
+		// Capture this before mmApply can release that drive.
+		cached.still = mmZoomDrive == null && mmPendLock == null && mmOvTo == null;
+		cached.fast = false;
+	}
 	if (mmLocked()) {
 		event.position.x = mmOv.x;
 		event.position.y = mmOv.y;
 		return;
 	}
-	var who = mmWhoFor(event.strumLine);
-	if (who != null && mmFollow) {
-		mmTarget = mmIndexFor(who);
-		mmSawMove = true;
+	if (mmAllStars) {
+		// These chart lines always keep their roles through character swaps:
+		// opponent, player, girlfriend. No character/reflection search is needed.
+		if (mmFollow) {
+			var side = strumLines.members.indexOf(event.strumLine);
+			if (side >= 0 && side <= 2) {
+				mmTarget = side;
+				mmSawMove = true;
+			}
+		}
+	} else {
+		var who = mmWhoFor(event.strumLine);
+		if (who != null && mmFollow) {
+			mmTarget = mmIndexFor(who);
+			mmSawMove = true;
+		}
 	}
 	mmApply();
+	mmAppliedInMove = true;
 	// mmApply writes the state's camFollow. The event holds a different point;
 	// without this copy the engine immediately replaces our absolute framing
 	// (including Overdue's frozen mouth shot) with its character-derived point.
 	if (camFollow != null) {
 		event.position.x = camFollow.x;
 		event.position.y = camFollow.y;
+	}
+	if (cached != null) {
+		cached.line = event.strumLine;
+		cached.x = event.position.x; cached.y = event.position.y;
+		cached.zoom = defaultCamZoom;
+		cached.revision = mmCameraRevision;
+		cached.follow = mmFollow; cached.zoomFollow = mmZoomFollow; cached.blockZoom = mmBlockZoom;
+		cached.gfDad = mmGFSingDad; cached.gfBf = mmGFSingBF;
 	}
 }
 
@@ -1064,6 +1125,28 @@ function onPlayerHit(event) {
 
 // Runs after moveCamera() and before the camera updates, so this is authoritative.
 function postUpdate(elapsed) {
+	if (mmAllStars) {
+		var cached = mmAllStarsCache;
+		if (cached != null && cached.fast) {
+			cached.fast = false;
+			mmAppliedInMove = false;
+			// The engine owns the ordinary zoom. During its initial silent lead-in
+			// it leaves camZooming off, so keep the existing fallback lerp alive.
+			if (cached.zoomFollow && !cached.blockZoom && !cached.state.camZooming) {
+				cached.camera.zoom += (cached.zoom - cached.camera.zoom) * cached.state.camGameZoomLerp;
+			}
+			return;
+		}
+		// moveCamera already applied this frame's section camera. Only the
+		// delayed/active transitions need a second write after stepping here.
+		// In ordinary play this also keeps the fallback zoom lerp to one pass.
+		if (mmPendLock != null || mmZoomDrive != null || mmOvTo != null) {
+			mmStepOverride(elapsed);
+			mmApply();
+		} else if (!mmAppliedInMove) mmApply();
+		mmAppliedInMove = false;
+		return;
+	}
 	mmPollDodge();
 	mmStepOverride(elapsed);
 	mmApply();
@@ -1677,6 +1760,7 @@ function onNoteHit(event) {
 
 function onEvent(event) {
 	if (!mmInitDone) mmInit();
+	mmCameraRevision++;
 	var name = event.event.name;
 
 	if (name == "Camera Movement") {
@@ -1869,14 +1953,22 @@ function mmAllStarsCamera(group, raw2) {
 					mmSetZoomAll(1.05);
 				case 7:
 					mmFollow = false;
-					mmZoomFollow = false;
-					// Source: ZOOMCHARS = true, `camGame.zoom = BF_ZOOM` (1.05, from 4/6)
-					// and then 'Set Cam Zoom' 0.7 - the visible zoom settles at 0.7 and
-					// BF_ZOOM becomes 0.7. 4/13's `BF_ZOOM + 0.4` reads it back, so the
-					// stored value must be updated here (it used to stay at 0.6 from 4/3,
-					// making 4/13 zoom to 1.0 instead of 1.1).
+					mmZoomFollow = true;
+					// 4/13 runs 0.8s BEFORE this trigger. Its completion snaps
+					// camFollowPos back to BF_CAM, then FOLLOWCHARS=false freezes it.
+					// Snap the native camera too; easing just camFollow leaves the death
+					// sprite displaced while CNE's camera catches up with the target.
+					mmForcePos(mmCamX("bf"), mmCamY("bf"), true);
+					if (camFollow != null) {
+						camFollow.setPosition(mmOv.x, mmOv.y);
+						FlxG.camera.snapToTarget();
+					}
+					// Source assigns the previous BF_ZOOM (1.05) to the camera,
+					// then changes only the target to 0.7. Keep the native zoom lerp;
+					// a drive starting at the new target skipped the initial framing.
+					var deathZoom = mmBfZoom != null ? mmBfZoom : 1.05;
 					mmSetZoomAll(0.7);
-					mmZoomDriveTo(0.7, 0.1, 0, FlxEase.linear);
+					FlxG.camera.zoom = deathZoom;
 				case 8:
 					mmZoomFollow = false;
 					mmZoomDriveTo(0.1, 7.2, 0, FlxEase.quadIn);

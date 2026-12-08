@@ -129,8 +129,15 @@ function mmCardSize() {
 }
 
 function postUpdate(elapsed:Float) {
-	mmCardBelowHud();
-	mmCardSize();
+	var camera = mmCardCam;
+	if (camera == null) return;
+	if (!mmCardCamPlaced) mmCardBelowHud();
+	var hud = camHUD;
+	if (hud == null) mmCardSize();
+	else {
+		if (camera.width != hud.width) camera.width = hud.width;
+		if (camera.height != hud.height) camera.height = hud.height;
+	}
 }
 
 // Lower case, letters and digits only: 'All-Stars' -> 'allstars',

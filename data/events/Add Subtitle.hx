@@ -27,6 +27,8 @@ import flixel.text.FlxText.FlxTextBorderStyle;
 
 var mmSubtitle:FunkinText;
 var mmSubCam:FlxCamera = null;
+var mmSubLayoutWidth:Float = -1;
+var mmSubLayoutHeight:Float = -1;
 
 function mmCamW():Float return (camHUD != null) ? camHUD.width : FlxG.width;
 function mmCamH():Float return (camHUD != null) ? camHUD.height : FlxG.height;
@@ -65,11 +67,17 @@ function mmSubY():Float return mmCamH() * (560.8 / 720);
 // holds either way, and re-doing it every frame follows a window resize.
 function mmSubFit() {
 	if (mmSubtitle == null) return;
-	mmSubtitle.y = mmSubY();
-	mmSubtitle.x = (mmCamW() - mmSubtitle.width) * 0.5;
+	mmSubLayoutWidth = mmCamW();
+	mmSubLayoutHeight = mmCamH();
+	mmSubtitle.y = mmSubLayoutHeight * (560.8 / 720);
+	mmSubtitle.x = (mmSubLayoutWidth - mmSubtitle.width) * 0.5;
 }
 
 function postUpdate(elapsed:Float) {
+	var hud = camHUD;
+	var camera = mmSubCam;
+	if (hud != null && camera != null && hud.width == mmSubLayoutWidth && hud.height == mmSubLayoutHeight
+		&& camera.width == hud.width && camera.height == hud.height) return;
 	mmSubCamSize();
 	mmSubFit();
 }

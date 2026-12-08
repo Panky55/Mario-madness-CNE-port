@@ -214,7 +214,7 @@ function mmYoshiSkin() {
 function onNoteCreation(event) {
 	// Source Note.hx:52/372/532-534: tap heads get the full early window;
 	// sustains keep half. CNE otherwise gives every head only half the window.
-	// mmSourceHitWindow below supplies the source's base window too.
+	// postCreate supplies the source's base window to the native note updater.
 	event.note.earlyPressWindow = event.note.isSustainNote ? 0.5 : 1;
 	event.note.latePressWindow = 1;
 	// Psych's NoteSplash default (`NoteSplash.hx:18`) - the mod's own sheet, not
@@ -245,24 +245,14 @@ function onNoteCreation(event) {
 // CNE's saved window (250ms by default). In particular, a mushroom must not
 // trigger outside the source's +/-166.67ms just because the base is larger.
 var MM_SOURCE_HIT_WINDOW:Float = (10 / 60) * 1000;
-function mmSourceHitWindow(event) {
-	if (event == null || event.note == null) return;
-	var n = event.note;
-	var now:Float = Conductor.songPosition;
-	var early:Float = n.isSustainNote ? 0.5 : 1;
-	event.cancelWindowUpdate();
-	n.canBeHit = n.strumTime > now - MM_SOURCE_HIT_WINDOW
-		&& n.strumTime < now + MM_SOURCE_HIT_WINDOW * early;
-	if (n.strumTime < now - MM_SOURCE_HIT_WINDOW && !n.wasGoodHit) n.tooLate = true;
-}
-
 function postCreate() {
 	var ps = PlayState.instance;
 	if (ps == null || ps.strumLines == null) return;
 	// This is the play state's runtime field; the saved Options stay intact.
 	ps.hitWindow = MM_SOURCE_HIT_WINDOW;
-	for (line in ps.strumLines.members)
-		if (line != null) line.onNoteUpdate.add(mmSourceHitWindow);
+	// StrumLine.updateNote already uses this window and each note's early/late
+	// multipliers. A second HScript pass here repeated that work for every
+	// nearby note, every frame, creating needless interpreter allocations.
 }
 
 // Source PlayState.hx:15088 chooses the earliest hittable note in a lane.
@@ -271,21 +261,23 @@ function postCreate() {
 // notes within each lane, preserving CNE's normal-note priority over hazards.
 var mmInputDeferred = [];
 function mmRestoreInputWindows() {
+	if (mmInputDeferred.length == 0) return;
 	for (n in mmInputDeferred)
 		if (n != null && n.exists == true && n.wasGoodHit != true && n.tooLate != true) n.canBeHit = true;
 	mmInputDeferred = [];
 }
 
 function onInputUpdate(event) {
-	mmRestoreInputWindows();
+	if (mmInputDeferred.length > 0) mmRestoreInputWindows();
 	if (event == null) return;
 	var line = event.strumLine;
 	if (line == null || line.cpu || line.notes == null || line.members == null || event.justPressed == null) return;
+	if (!event.justPressed.contains(true)) return;
 	// Snapshot the input before entering callbacks. Use Note's stored noteData;
 	// strumID is a computed property over its live strumline in the cpp build.
 	var pressed = event.justPressed.copy();
 	var laneCount:Int = line.members.length;
-	if (laneCount == 0 || !pressed.contains(true)) return;
+	if (laneCount == 0) return;
 	var first = [];
 	for (lane in 0...laneCount) first.push(null);
 	line.notes.forEachAlive(function(n) {
@@ -315,7 +307,7 @@ function onInputUpdate(event) {
 }
 
 function onPostInputUpdate() {
-	mmRestoreInputWindows();
+	if (mmInputDeferred.length > 0) mmRestoreInputWindows();
 }
 
 // The strums never follow the note type in the source - only `StrumNote`'s own
