@@ -2,7 +2,9 @@ import flixel.text.FlxText.FlxTextBorderStyle;
 
 // The End: PlayState.hx:3631-3676 / 13277-13352. The three intro cards use
 // the source's unscrolled, unzoomed camEst between the world and camHUD.
-// The curtain stays in the world; the VHS text and notes use camHUD.
+// Separate HUD cameras preserve the source's receptor < score/rating < moving
+// notes < date/clock ordering, which CNE's combined StrumLine draw cannot express
+// on one camera. The curtain stays in the world.
 // PauseSubState.muymalo (the source pause menu's track index) is engine-specific.
 
 var mmBlackBar = null;  // the ending curtain (world level in the source)
@@ -10,6 +12,9 @@ var mmLetsago = null;   // 'Lets A Go' card, on camEst in the source
 var mmLinefount = null; // 'mario/costume/endtext', the stage's own title card
 var mmEstCam:FlxCamera = null;
 var mmEstPlaced:Bool = false;
+var mmVhsLabelCam = null;
+var mmVhsNoteCam = null;
+var mmVhsTopCam = null;
 
 function mmCamW() { return camHUD != null ? camHUD.width : FlxG.width; }
 function mmCamH() { return camHUD != null ? camHUD.height : FlxG.height; }
@@ -195,9 +200,8 @@ function mmShadersAllowed():Bool {
 
 function mmTvMountAll(s) {
 	if (s == null) return;
-	if (camGame != null) camGame.addShader(s);
-	mmEst().addShader(s);
-	if (camHUD != null) camHUD.addShader(s);
+	for (camera in [camGame, mmEst(), camHUD, mmVhsLabelCam, mmVhsNoteCam, mmVhsTopCam])
+		if (camera != null) camera.addShader(s);
 }
 
 // The source's filter order is `[vcr, oldFX, border]` (5676-5682); `addShader`
@@ -261,6 +265,82 @@ function mmHudText(x:Float, y:Float, width:Float, text:String, align:String, out
 	return t;
 }
 
+function mmVhsSetCameraOrder() {
+	if (mmVhsLabelCam == null || mmVhsNoteCam == null || mmVhsTopCam == null || camHUD == null) return;
+	var list = FlxG.cameras.list;
+	if (list == null) return;
+	var order:Array<FlxCamera> = [];
+	for (camera in list) {
+		if (camera != mmVhsLabelCam && camera != mmVhsNoteCam && camera != mmVhsTopCam)
+			order.push(camera);
+	}
+	var hudIndex:Int = order.indexOf(camHUD);
+	if (hudIndex < 0) return;
+	order.insert(hudIndex + 1, mmVhsLabelCam);
+	order.insert(hudIndex + 2, mmVhsNoteCam);
+	order.insert(hudIndex + 3, mmVhsTopCam);
+	FlxG.cameras.setOrder(order, null);
+}
+
+function mmVhsSyncLayerCameras() {
+	if (camHUD == null || mmVhsLabelCam == null || mmVhsNoteCam == null || mmVhsTopCam == null) return;
+	for (camera in [mmVhsLabelCam, mmVhsNoteCam, mmVhsTopCam]) {
+		camera.width = camHUD.width;
+		camera.height = camHUD.height;
+		camera.x = camHUD.x;
+		camera.y = camHUD.y;
+		camera.zoom = camHUD.zoom;
+		camera.angle = camHUD.angle;
+		camera.alpha = camHUD.alpha;
+		camera.scroll.x = camHUD.scroll.x;
+		camera.scroll.y = camHUD.scroll.y;
+	}
+	mmVhsNoteCam.downscroll = camHUD.downscroll;
+}
+
+function mmVhsBuildLayerCameras() {
+	if (camHUD == null || mmVhsLabelCam != null) return;
+	mmVhsLabelCam = new FlxCamera(0, 0, camHUD.width, camHUD.height);
+	mmVhsLabelCam.bgColor = FlxColor.TRANSPARENT;
+	mmVhsLabelCam.zoom = 1;
+	mmVhsNoteCam = new HudCamera();
+	mmVhsNoteCam.bgColor = FlxColor.TRANSPARENT;
+	mmVhsNoteCam.zoom = 1;
+	mmVhsTopCam = new FlxCamera(0, 0, camHUD.width, camHUD.height);
+	mmVhsTopCam.bgColor = FlxColor.TRANSPARENT;
+	mmVhsTopCam.zoom = 1;
+	FlxG.cameras.add(mmVhsLabelCam, false);
+	FlxG.cameras.add(mmVhsNoteCam, false);
+	FlxG.cameras.add(mmVhsTopCam, false);
+	mmVhsScore.cameras = [mmVhsLabelCam];
+	mmVhsRating.cameras = [mmVhsLabelCam];
+	mmVhsDate.cameras = [mmVhsTopCam];
+	mmVhsTime.cameras = [mmVhsTopCam];
+
+	// StrumLine.draw() renders members (receivers), then its notes group, and
+	// copies the line's cameras to that group. Let the parent and lines draw on
+	// both layers; pin receptors to camHUD and each moving note to the camera
+	// above the labels. Otherwise an explicit camHUD on the outer strumLines
+	// group prevents its notes from ever reaching the upper camera.
+	if (strumLines != null) {
+		strumLines.cameras = [camHUD, mmVhsNoteCam];
+		if (strumLines.members != null) for (line in strumLines.members) {
+			if (line == null) continue;
+			for (strum in line.members) if (strum != null) strum.cameras = [camHUD];
+			line.cameras = [camHUD, mmVhsNoteCam];
+			if (line.notes != null && line.notes.members != null)
+				for (note in line.notes.members) if (note != null) note.cameras = [mmVhsNoteCam];
+		}
+	}
+	mmVhsSetCameraOrder();
+	mmVhsSyncLayerCameras();
+}
+
+function mmVhsRemoveCamera(camera) {
+	if (camera != null && FlxG.cameras != null && FlxG.cameras.list != null
+		&& FlxG.cameras.list.indexOf(camera) >= 0) FlxG.cameras.remove(camera);
+}
+
 function mmSetupVhsHud() {
 	if (mmVhsScore != null) return;
 	mmVhsScore = mmHudText(-100, 565, FlxG.width, "", "right", false);
@@ -270,16 +350,6 @@ function mmSetupVhsHud() {
 	mmVhsTime = mmHudText(434, 20, 400, "", "center", true);
 	mmVhsTime.borderSize = 2;
 	mmVhsTime.alpha = 0;
-	// Source adds scoreTxt/ratingTxt before generateSong() adds the moving
-	// notes; the clock and date are added afterwards. CNE keeps receptors
-	// and moving notes in one strumLines group, so put these two labels behind
-	// that group. Appending every label in postCreate covered downscroll notes.
-	if (strumLines != null && members.indexOf(strumLines) >= 0) {
-		for (text in [mmVhsScore, mmVhsRating]) {
-			remove(text, true);
-			insert(members.indexOf(strumLines), text);
-		}
-	}
 	mmVhsTick(0);
 }
 
@@ -288,12 +358,10 @@ function onSongStart() {
 	if (mmVhsTime != null) FlxTween.tween(mmVhsTime, {alpha: 1}, 0.5);
 }
 
-// Source camHUD does not mirror sprites. CNE 1.0.1's HudCamera draws at
-// height - y - sprite.height in downscroll, so invert that for the text only.
-// Read the current text height: changing a rating or its combo changes its box.
+// These labels use plain FlxCameras, so their y coordinates are already screen
+// coordinates. Only the source clock's requested row changes with downscroll.
 function mmVhsScreenY(text, y:Float) {
-	text.y = (camHUD != null && camHUD.downscroll)
-		? camHUD.height - y - text.height : y;
+	text.y = y;
 }
 
 function mmVhsTick(elapsed:Float) {
@@ -328,6 +396,7 @@ function mmGrayArrow(spr) {
 }
 
 function onNoteCreation(event) {
+	if (mmVhsNoteCam != null && event.note != null) event.note.cameras = [mmVhsNoteCam];
 	mmGrayArrow(event.note);
 }
 
@@ -404,9 +473,11 @@ function postCreate() {
 	mmGetLetsago();
 	mmGetLinefount();
 	if (elfin != null) mmToFront(elfin);
+	mmVhsBuildLayerCameras();
 
 	// `noHUD = true` (3634).
 	if (camHUD != null) camHUD.alpha = 0;
+	mmVhsSyncLayerCameras();
 
 	// 5647-5690: the filters are mounted at create, i.e. before the countdown
 	// runs - the same slot promoshow.hx mounts its stack in.
@@ -416,9 +487,15 @@ function postCreate() {
 function postUpdate(elapsed:Float) {
 	mmEstBelowHud();
 	mmEstSize();
+	mmVhsSetCameraOrder();
+	mmVhsSyncLayerCameras();
 	mmTvTick(elapsed);
 	mmVhsTick(elapsed);
 	mmDarkIdle();
+}
+
+function destroy() {
+	for (camera in [mmVhsTopCam, mmVhsNoteCam, mmVhsLabelCam, mmEstCam]) mmVhsRemoveCamera(camera);
 }
 
 // Source 7898-7902 starts the track immediately rather than spending five
