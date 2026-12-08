@@ -1,0 +1,10 @@
+[
+  {"name":"Mainweek","songs":[["It's a me","its-a-me",26],["Starman Slaughter","starman-slaughter",34],["All-Stars","all-stars",9]]},
+  {"name":"Island","songs":[["So Cool","so-cool",8],["Nourishing Blood","nourishing-blood",16],["MARIO SING AND GAME RYTHM 9","mario-sing-and-game-rythm-9",13]]},
+  {"name":"Woodland","songs":[["Alone","alone",22],["Oh God No","oh-god-no",21],["I Hate You","i-hate-you",25],["Thalassophobia","thalassophobia",31],["Apparition","apparition",24],["Last Course","last-course",18],["Dark Forest","dark-forest",17]]},
+  {"name":"Cosmos","songs":[["Bad Day","bad-day",12],["Day Out","day-out",10],["Dictator","dictator",11],["Race-traitors","racetraitors",20],["No Hope","no-hope",19]]},
+  {"name":"Heights","songs":[["Golden Land","golden-land",28],["No Party","no-party",30],["Paranoia","paranoia",41],["Overdue","overdue",35],["Powerdown","powerdown",27],["Demise","demise",23]]},
+  {"name":"Classified","songs":[["Promotion","promotion",15],["Abandoned","abandoned",32],["The End","the-end",33]]},
+  {"name":"Legacy","songs":[["It's a me (Original)","its-a-me-old",1],["Golden Land (Original)","golden-land-old",2],["I Hate You (Original)","i-hate-you-old",3],["Powerdown (Original)","powerdown-old",4],["Apparition (Original)","apparition-old",5],["Forbidden Star","forbidden-star",39],["Alone (Original)","alone-old",6],["Race-traitors (Original)","racetraitors-old",7]]},
+  {"name":"Extra","songs":[["Unbeatable","unbeatable",14],["Dictator (Original)","dictator-old",42],["No Party (Original)","no-party-old",36],["Overdue (Original)","overdue-old",37],["Time Out (Demise Original)","demise-old",40],["All Stars Act 1 (Original)","all-stars-old",38]]}
+]

@@ -5,6 +5,18 @@ var jumpscareSound:FlxSound;
 var jumpscareCam:HudCamera;
 var jumpscareSprite:FunkinSprite;
 
+function onNoteCreation(event) {
+	if (event.noteType != "jumpscareM") return;
+	// This atlas contains HongoPiola frames, not the usual purple0/blue0 arrows.
+	// Supply the animation before Note's constructor plays "scroll".
+	event.cancelled = true;
+	var note = event.note;
+	note.frames = Paths.getSparrowAtlas("game/notes/JMMario_NOTE_assets");
+	note.animation.addByPrefix("scroll", "HongoPiola", 30, false);
+	note.scale.set(event.noteScale, event.noteScale);
+	note.antialiasing = true;
+}
+
 function create() {
 	FlxG.cameras.add(jumpscareCam = new HudCamera(), false);
 	jumpscareCam.bgColor = 0;

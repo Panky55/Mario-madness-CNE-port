@@ -244,11 +244,9 @@ function onEvent(event) {
 // extractor (`port_stages.py` only lifts sprites that draw on the default
 // camera), so those are rebuilt here on a camera of its own - the same shape
 // allfinal.hx uses for `mmEst` and the upstream port uses for its `extra`
-// HudCamera. The four fireball entries the extractor *did* emit are dead: their
-// constructor x is `FlxG.random.float(...)`, which the ctor parser cannot fold,
-// so it shifted the argument list (they came out at x = -1200, y = 1.5, no
-// scrolly - i.e. visible at the top of the screen, and during I Hate You too).
-// They are created here instead, with the source's own random ranges.
+// HudCamera. The four fireballs are also created here, with the source's own
+// random x ranges and y = -1200. The shared stage XML must not create another
+// set: those would stay stationary and appear during I Hate You too.
 function mmOgnLog(msg:String) trace("[MM hatebg] " + msg);
 
 function mmOgnSong():Bool {
@@ -790,9 +788,8 @@ function onStartCountdown(event) {
 
 // 4585-4589: `boyfriend.shader = new SilhouetteShader(255, 0, 59)` and
 // `dad.shader = new SilhouetteShader(20, 180, 0)`. `amount` is the ramp the
-// source's transitionOGN() drives; a missing sprite-shader field (or the
-// engine's shader option being off) leaves both null and mmOgnTransition a
-// no-op, which is the pre-transition look rather than a crash.
+// source's transitionOGN() drives. Disabled gameplay shaders leave both null
+// and mmOgnTransition a no-op.
 var mmSilBf = null;
 var mmSilDad = null;
 var mmOgnShade:Float = 0.0;   // source's `shaderOGN`
@@ -821,10 +818,7 @@ function mmOgnSilhouettes() {
 
 function mmOgnAttachShader(char, sh):Bool {
 	if (char == null || sh == null) return false;
-	if (Reflect.field(char, "shader") == null) {
-		mmOgnLog("OGN: this build has no sprite shader field, silhouette skipped");
-		return false;
-	}
+	// FlxSprite.shader is null until assigned; that is a supported sprite.
 	char.shader = sh;
 	return true;
 }
@@ -890,6 +884,7 @@ function mmOgnTrigger(trigger:Int) {
 
 		case 2:
 			mmOgnCancelTweens();
+			mmOgnTransition(false, true);
 			mmOgnDegrad().alpha = 1;
 			mmOgnTweens.push(FlxTween.tween(mmOgnFire(1), {alpha: 1}, 1, {ease: FlxEase.quadInOut}));
 			mmOgnTweens.push(FlxTween.tween(mmOgnFire(2), {alpha: 1}, 1, {ease: FlxEase.quadInOut}));
