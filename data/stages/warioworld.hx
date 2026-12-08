@@ -1,4 +1,5 @@
-
+import Date;
+import flixel.text.FlxText.FlxTextBorderStyle;
 
 // === MM stage triggers (auto) ===
 // 'Triggers Apparition' - ported from PlayState.hx (case 'Triggers Apparition').
@@ -91,7 +92,8 @@ function mmTvStack() {
 	mmOldTime = mmProcessTime();
 	mmVcr = new CustomShader("vcr85");
 	mmTvMountAll(mmVcr);
-	mmOldFx = new CustomShader("oldTv");
+	mmOldFx = new CustomShader("oldTv", "130");
+	mmOldFx.data.iTime.value = [mmOldTime];
 	mmTvMountAll(mmOldFx);
 	mmVcrBorder = new CustomShader("vcrBorder");
 	mmTvMountAll(mmVcrBorder);
@@ -220,7 +222,73 @@ function mmToFront(obj) {
 	return obj;
 }
 
+// PlayState.hx:4940-4953, 5496-5505, 5725-5740, 7440-7446, 14867-14879.
+// MMhud owns the VHS clock; this stage owns the remaining Apparition labels.
+var mmVhsScore = null;
+var mmVhsRating = null;
+var mmVhsDate = null;
+var mmRatingLeft:Float = 0;
+
+function mmVhsText(x:Float, y:Float, value:String, align:String, outline:Bool) {
+	var text = new FlxText(x, y, FlxG.width, value, 70);
+	text.setFormat(Paths.font("vcr.ttf"), 70, FlxColor.WHITE, align,
+		outline ? FlxTextBorderStyle.OUTLINE : FlxTextBorderStyle.NONE, FlxColor.BLACK);
+	text.scrollFactor.set(0, 0);
+	text.cameras = [camHUD];
+	add(text);
+	return text;
+}
+
+function mmSetupVhsHud() {
+	if (!mmWarioTvOn() || mmVhsScore != null) return;
+	for (part in [healthBar, healthBarBG, iconP1, iconP2, scoreTxt, missesTxt, accuracyTxt])
+		if (part != null) part.visible = false;
+	mmVhsScore = mmVhsText(-100, 565, "", "right", false);
+	mmVhsRating = mmVhsText(50, 365, "", "left", false);
+	var months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+	var today = Date.now();
+	mmVhsDate = mmVhsText(65, 625, months[today.getMonth()] + " " + today.getDate() + " 1996", "left", true);
+	mmVhsDate.color = 0xAAFFFFFF;
+	// Source adds score/rating before moving notes, and the date afterwards.
+	if (strumLines != null && members.indexOf(strumLines) >= 0)
+		for (text in [mmVhsScore, mmVhsRating]) {
+			remove(text, true);
+			insert(members.indexOf(strumLines), text);
+		}
+	mmVhsTick(0);
+}
+
+function mmVhsScreenY(text, y:Float) {
+	text.y = camHUD.downscroll ? camHUD.height - y - text.height : y;
+}
+
+function mmVhsTick(elapsed:Float) {
+	if (mmVhsScore == null) return;
+	var ps = PlayState.instance;
+	mmVhsScore.text = "H:" + Std.int(Math.min(ps.health * 100, 200)) + "\nS:" + ps.songScore;
+	if (mmRatingLeft > 0) {
+		mmRatingLeft -= elapsed;
+		if (mmRatingLeft <= 0) mmVhsRating.text = "";
+	}
+	mmVhsScreenY(mmVhsScore, 565);
+	mmVhsScreenY(mmVhsRating, 365);
+	mmVhsScreenY(mmVhsDate, 625);
+}
+
+function onNoteHit(event) {
+	if (mmVhsRating == null || event.cancelled || event.note == null) return;
+	if (strumLines.members.length < 2 || event.note.strumLine != strumLines.members[1]) return;
+	event.showRating = false;
+	event.displayRating = false;
+	event.displayCombo = false;
+	if (!event.note.isSustainNote) {
+		mmVhsRating.text = Std.string(event.rating).toUpperCase() + "\n" + PlayState.instance.combo;
+		mmRatingLeft = 0.7;
+	}
+}
+
 function postCreate() {
+	mmSetupVhsHud();
 	if (gf != null) gf.visible = false;
 	if (dad != null) {
 		dad.alpha = 0;
@@ -333,6 +401,7 @@ function onEvent(event) {
 //    check below excludes them the same way.
 function postUpdate(elapsed:Float) {
 	mmTvTick(elapsed);
+	mmVhsTick(elapsed);
 	if (boyfriend == null) return;
 	if (boyfriend.curCharacter != "bfrunv2") return;
 

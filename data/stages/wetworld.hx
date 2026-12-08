@@ -669,10 +669,13 @@ function mmTvStack() {
 	// Source `OldTVShader.new()`: `iTime.value = [Timer.stamp()]`.
 	mmOldTime = mmProcessTime();
 	mmContrast = new CustomShader("brightnessContrast");
+	mmContrast.data.brightness.value = [1.0];
+	mmContrast.data.contrast.value = [1.0];
 	if (camGame != null) camGame.addShader(mmContrast);
 	mmVcr = new CustomShader("vcr85");
 	mmTvMountAll(mmVcr);
-	mmOldFx = new CustomShader("oldTv");
+	mmOldFx = new CustomShader("oldTv", "130");
+	mmOldFx.data.iTime.value = [mmOldTime];
 	mmTvMountAll(mmOldFx);
 	mmVcrBorder = new CustomShader("vcrBorder");
 	mmTvMountAll(mmVcrBorder);

@@ -16,18 +16,11 @@
 //     camera coordinates to the backing texture; identity at all zooms/sizes has
 //     not been established by the compatibility guide or mocked tests.
 //
-// The source's prng is kept. It hashes a `uvec3` with `>>`/`^` on unsigned ints,
-// which needs GLSL 1.30+, so the shader asks the compiler which version it is
-// running at (`__VERSION__`, a built-in macro) and uses the source function
-// verbatim wherever the compiler can take it - CNE's OpenGL fork assembles
-// desktop shaders at `330 core`, so that is the normal path here. Compilers
-// below 130 (the same fork uses 120 on macOS and 100 on web) cannot parse
-// `uvec3`/`uint` at all, so they get the usual sine-free float hash (Dave
-// Hoskins) with the same contract: a vec3 in, three [0,1) values out, floored
-// first to keep the source's integer-sized cells - same cells, different
-// sequence. Which branch the running build took is visible in the shader's
-// first lines at compile time: `#version 330 core` + the unsigned version, or
-// `#version 120`/`100` + the float fallback.
+// The source's unsigned-integer hash needs GLSL 1.30. The stage scripts request
+// that version explicitly: CNE's CustomShader otherwise requests 1.20, even on
+// desktop. Keep the float fallback for callers using the older version.
+// Pixel distances and per-pixel noise use _camSize.zw after getCamPos converts
+// the coordinates, so padding in a filter texture cannot shrink the blur/bands.
 //
 // Uniforms, set from data/stages/promoshow.hx (the source's `update()` at 7246
 // through `OldTVShader.update`):
@@ -90,6 +83,7 @@ void main() {
     bool flag2 = false;
 
     vec2 uv = getCamPos(openfl_TextureCoordv);
+    vec2 resolution = _camSize.zw;
 
     //picture offset
     float time = 2.0;
@@ -100,7 +94,7 @@ void main() {
     float updateRate2 = 50.0;
     float uvyMul = 100.0;
 
-    float realSize = lineSize / openfl_TextureSize.y / 2.0;
+    float realSize = lineSize / resolution.y / 2.0;
     float position = mod(iTime, timeMod) / time;
     float position2 = 99.;
     if (iTime > repeatTime) {
@@ -123,7 +117,7 @@ void main() {
     float quality = 3.0;
     float size = 4.0;
 
-    vec2 radius = size / openfl_TextureSize;
+    vec2 radius = size / resolution;
     for(float d = 0.0; d < TAU; d += TAU / directions) {
         for(float i= 1.0 / quality; i <= 1.0; i += 1.0 / quality) {
             col += textureCam(bitmap, uv + vec2(cos(d), sin(d)) * radius * i);
@@ -159,7 +153,7 @@ void main() {
     if (!flag2) {
         float updateRate = 100.0;
         float mixPercent = 0.05;
-        col = mix(col, vec4(hash(vec3(uv * openfl_TextureSize, iTime * updateRate)).rrr, 1.), mixPercent);
+        col = mix(col, vec4(hash(vec3(uv * resolution, iTime * updateRate)).rrr, 1.), mixPercent);
     }
 
     //white sploches

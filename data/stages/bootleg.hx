@@ -13,8 +13,8 @@ function beatHit(curBeat:Int) {
 // name always runs the 10380 copy and only 'Triggers Grand Dad' reaches 12161;
 // the two differ in case 0 alone, which is why the handler branches on the name.
 // The cave/normal character swaps are performed here because they are fired
-// by the source handler, not chart Change Character events. gdRunners remains
-// an open gap (the source's custom GrandDadRunners group).
+// by the source handler, not chart Change Character events. The background
+// runners below reproduce the source's GrandDadRunners group.
 //
 // Camera: the source's create block leaves FOLLOWCHARS = false (2241) with a
 // snapCamFollowToPos(850, -930) (5851), so the stage opens on a frozen camera -
@@ -32,6 +32,96 @@ function beatHit(curBeat:Int) {
 // replacement otherwise skips).
 var mmHudTween = null;
 var mmNBChars = [[], [], []];
+var mmRunners = [];
+var mmRunnersVisible:Bool = false;
+
+// PlayState.hx:2267-2281 / GrandDadRunners.hx. The source's constructor uses
+// height before loading its frames, so that initial height term contributes 0.
+function mmBuildRunners() {
+	if (mmRunners.length > 0) return;
+	var names = ["buff luigi run", "bulk bogan run", "fella and nozomi", "garfield stuff",
+		"marcianito", "pantherk walk", "protegent", "skeletor run"];
+	for (i in 0...10) {
+		var a = FlxG.random.int(0, 7);
+		var b = FlxG.random.int(0, 7);
+		var name = names[a]; names[a] = names[b]; names[b] = name;
+	}
+	names.push("painting"); names.push("bob ross stuff"); names.push("pacman run");
+	for (i in 0...names.length) {
+		var name = names[i];
+		var left = name != "fella and nozomi" && name != "marcianito" && name != "pacman run" && name != "pantherk walk";
+		var dy = switch (name) {
+			case "bob ross stuff", "painting": 100;
+			case "bulk bogan run": 56;
+			case "garfield stuff": 120;
+			case "protegent": -110;
+			case "skeletor run": -90;
+			case "fella and nozomi": -41;
+			case "marcianito": -260;
+			case "pacman run": 521;
+			case "pantherk walk": -50;
+			default: 0;
+		};
+		var distance = i + (name == "painting" ? 1 : 0);
+		var sprite = new FunkinSprite(400 + (left ? 2200 : -2200), -30 + dy);
+		sprite.frames = Paths.getSparrowAtlas("mario/dad7/GrandDad_BGCameo_Assets");
+		var anim = name == "painting" ? "bob ross stuff" : name;
+		sprite.animation.addByPrefix(anim, anim, 24, true);
+		if (name == "painting") sprite.animation.addByPrefix("paint", "bob ross easel", 24, true);
+		sprite.animation.play(anim, true, false, name == "painting" || name == "bob ross stuff" ? 0 : FlxG.random.int(1, 10));
+		sprite.scale.set(0.3 + distance * 0.08, 0.3 + distance * 0.08);
+		sprite.updateHitbox();
+		sprite.visible = false;
+		if (name == "painting") sprite.alpha = 0;
+		var at = members.indexOf(thegang);
+		if (at >= 0) insert(at, sprite); else add(sprite);
+		mmRunners.push({sprite: sprite, name: name, distance: distance, left: left, funny: false,
+			speed: (distance + 4) * 0.6 * (name == "protegent" ? 1.5 : 1)});
+	}
+}
+
+function mmShowRunners(visible:Bool) {
+	mmRunnersVisible = visible;
+	for (runner in mmRunners) runner.sprite.visible = visible;
+}
+
+function postUpdate(elapsed:Float) {
+	for (runner in mmRunners) {
+		var sprite = runner.sprite;
+		if (mmRunnersVisible) sprite.x += (runner.left ? -1 : 1) * runner.speed * elapsed * 60;
+		var anim = sprite.animation.curAnim;
+		if (anim == null) continue;
+		if (runner.name == "bob ross stuff" || runner.name == "painting") {
+			if (anim.curFrame == 16) {
+				if (!runner.funny && sprite.x < 600) {
+					runner.speed = 0;
+					sprite.offset.set(270, 150);
+					mmRunnerFunnyLater(runner);
+				} else anim.curFrame = 0;
+			}
+			if (runner.funny && anim.curFrame == 80) {
+				sprite.offset.set(0, 0); anim.curFrame = 0;
+				if (runner.name == "painting") {
+					sprite.animation.play("paint", true); sprite.alpha = 1;
+					sprite.offset.set(165, -66);
+				}
+			}
+			if (sprite.animation.curAnim.curFrame == 0 && sprite.animation.curAnim.name != "paint")
+				runner.speed = (runner.distance + 2) * 0.9;
+		} else if (runner.name == "garfield stuff") {
+			if (anim.curFrame == 26) {
+				if (!runner.funny && sprite.x < 1000) {
+					runner.speed = 0; mmRunnerFunnyLater(runner);
+				} else anim.curFrame = 0;
+			}
+			if (anim.curFrame == 0) runner.speed = (runner.distance + 2) * 0.6;
+		}
+	}
+}
+
+function mmRunnerFunnyLater(runner) {
+	new FlxTimer().start(1, function(tmr) { runner.funny = true; });
+}
 
 // Keep previously used characters, as the fork's boyfriendMap/dadMap/gfMap do.
 function mmNBSwap(index, name, x, y) {
@@ -120,6 +210,7 @@ function onSongStart() {
 }
 
 function postCreate() {
+	mmBuildRunners();
 	// 2241/noHUD: the chart brings the HUD back at its first notes.
 	camHUD.alpha = 0;
 	// 2245-2248: blue makeGraphic backdrop, before every stage sprite.
@@ -152,6 +243,7 @@ function onEvent(event) {
 
 	switch (trigger) {
 		case 0:
+			mmShowRunners(false);
 			FlxG.camera.flash(FlxColor.WHITE, 0.5);
 			flintbg.visible = true;
 			flintwater.visible = true;
@@ -178,6 +270,7 @@ function onEvent(event) {
 			mmCam("setCam", ["dad", 120, 650, null]);
 			mmCam("setCam", ["bf", 1120, 750, null]);
 		case 2:
+			mmShowRunners(true);
 			thegang.visible = true;
 			thegang.scale.x = 0.1;
 			thegang.scale.y = 0.5;

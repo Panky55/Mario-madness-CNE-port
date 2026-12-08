@@ -219,6 +219,15 @@ function mmIsLandOld():Bool {
 	return StringTools.trim(Std.string(meta.displayName)) == "Golden Land Old";
 }
 
+// Note.hx:107-110 desaturates modern Golden Land notes before their type loads.
+// Receptors retain their own source colors (StrumNote only does this for The End).
+var mmNoteGray = null;
+function onNoteCreation(event) {
+	if (mmIsLandOld() || !mmShadersAllowed()) return;
+	if (mmNoteGray == null) mmNoteGray = new CustomShader("endNoteGray");
+	event.note.shader = mmNoteGray;
+}
+
 function mmMountStatic() {
 	if (mmStaticOn || mmIsLandOld() || !mmShadersAllowed()) return;
 	mmStaticOn = true;

@@ -15,12 +15,24 @@ var SETPROP_SOURCE_ONLY = ["cameraTilt"];
 function onEvent(event) {
 	if (event.event.name != "setProperty") return;
 
+	var value:Dynamic = event.event.params[1];
+	var meta = PlayState.SONG.meta;
+	var legacy = meta != null && StringTools.endsWith(StringTools.trim(Std.string(meta.displayName)), " Old");
+	if (!legacy) {
+		// example_mods/custom_events/setProperty.lua passes tonumber(v2).
+		// CNE event parameters are strings; native setters need the number.
+		value = Std.parseFloat(Std.string(value));
+		if (Math.isNaN(value)) return;
+	}
+
 	var path = Std.string(event.event.params[0]).split(".");
 	if (path.length < 1) return;
 
 	var obj:Dynamic = PlayState.instance;
-	for (i in 0...path.length - 1)
+	for (i in 0...path.length - 1) {
+		if (obj == null) return;
 		obj = Reflect.field(obj, path[i]);
+	}
 
 	if (obj == null) return;
 
@@ -28,5 +40,5 @@ function onEvent(event) {
 	// Only the bare PlayState path is filtered - these charts never write
 	// `cameraTilt` on anything else.
 	if (obj == PlayState.instance && SETPROP_SOURCE_ONLY.indexOf(field) >= 0) return;
-	Reflect.setProperty(obj, field, event.event.params[1]);
+	Reflect.setProperty(obj, field, value);
 }

@@ -10,14 +10,12 @@
 //              cosine sway per lane, phase-shifted by the lane index, plus the
 //              source's per-note phase term on top (the arrows swing wider than
 //              the receptors; both terms are in `songs/MMmodfields.hx`).
-//   160-184    both fields fade to `alpha 0` (linear).
-//   192-208    both fields fade to `alpha 0.2` (linear).
-//   1660-1704  both fields fade to `alpha 1` for the outro (linear).
+//   160-184    dad's field fades to `alpha 0` (linear).
+//   192-208    BF's field fades to `alpha 0.2` (linear).
+//   1660-1704  BF's field fades to `alpha 1` for the outro (linear).
 //
-// All three source queueEase calls have FIVE arguments. The fifth is style,
-// not player; player retains its default -1 (both fields). Numeric styles do
-// not resolve to a FlxEase member and fall back to linear. Preserve what the
-// source executes rather than guessing the author's intended player.
+// Haxe skips the optional String style when the fifth argument is an Int,
+// binding it to player instead. These calls retain the default linear ease.
 //
 // `Alone Old` is deliberately not covered: the source's case matches
 // `songName.toLowerCase()` exactly, and `'alone old'` is not `'alone'`, so the
@@ -57,10 +55,9 @@ function create() {
 	sv('alpha', 0.3, 1);
 	sv('drunk', 0.5, 0);
 
-	// Numeric style arguments fall back to linear; all three target both fields.
-	qe(192, 208, 'alpha', 0.2, 'linear', -1);
-	qe(160, 184, 'alpha', 0, 'linear', -1);
-	qe(1660, 1704, 'alpha', 1, 'linear', -1);
+	qe(192, 208, 'alpha', 0.2, 'linear', 0);
+	qe(160, 184, 'alpha', 0, 'linear', 1);
+	qe(1660, 1704, 'alpha', 1, 'linear', 0);
 
 	mmPublish('alone');
 }

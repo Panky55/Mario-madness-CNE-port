@@ -622,7 +622,8 @@ function mmTvStack() {
 	mmOldTime = mmProcessTime();
 	mmVcr = new CustomShader("vcr85");
 	mmTvMountAll(mmVcr);
-	mmOldFx = new CustomShader("oldTv");
+	mmOldFx = new CustomShader("oldTv", "130");
+	mmOldFx.data.iTime.value = [mmOldTime];
 	mmTvMountAll(mmOldFx);
 	mmVcrBorder = new CustomShader("vcrBorder");
 	mmTvMountAll(mmVcrBorder);

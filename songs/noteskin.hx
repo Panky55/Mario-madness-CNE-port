@@ -121,8 +121,8 @@
 //     anchoring a mirrored note by its box *bottom*; see
 //     `mmBulletFrameOffsetY` for the arithmetic.
 //   - `HURTnoteSplashes`: no chart of this mod has a `Hurt Note`.
-//   - `landstage` desaturation (`Note.hx:107-110`): The End's own stage script
-//     supplies its note shader; Golden Land's equivalent remains unported here.
+// The End and modern Golden Land supply their desaturation shaders in their
+// stage scripts (`Note.hx:107-110`).
 
 // The stages whose stage JSON says `isPixelStage: true` - exactly the four
 // StrumNote special-cases, and not The End's `endstage`.

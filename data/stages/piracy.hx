@@ -399,7 +399,16 @@ function onCountdown(event) {
 	event.cancelled = true;
 }
 
+function mmLockBooth() {
+	var meta = PlayState.SONG.meta;
+	if (meta != null && StringTools.trim(Std.string(meta.displayName)) == "No Party Old") return;
+	// PlayState.hx:4173/4190/4197/4268: both parallax axes are zero.
+	// XML's scrollx="0" alone leaves vertical parallax at its default of 1.
+	for (sprite in [bgH0, bgH3, bgH4, bfspot]) if (sprite != null) sprite.scrollFactor.set(0, 0);
+}
+
 function postCreate() {
+	mmLockBooth();
 	// 884-910 runs before the stage block in the source, and the upscroll part
 	// of that block (camHUD.y = -480) overrides this camera's -600.
 	mmPiracyScreen();

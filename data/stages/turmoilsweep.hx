@@ -100,7 +100,8 @@ function onNoteHit(event) {
 
 function destroy() {
 	if (mmEstCam != null) {
-		FlxG.cameras.remove(mmEstCam, true);
+		// State switches reset and destroy cameras before calling this hook.
+		if (FlxG.cameras.list.indexOf(mmEstCam) >= 0) FlxG.cameras.remove(mmEstCam, true);
 		mmEstCam = null;
 	}
 }

@@ -470,6 +470,14 @@ function onSongStart() {
 }
 
 function onEvent(event) {
+	if (event.event.name == "setProperty") {
+		// The curtain belongs to this script rather than CNE's PlayState.
+		if (mmIsAlone() && Std.string(event.event.params[0]) == "blackBarThingie.alpha") {
+			var value = Std.parseFloat(Std.string(event.event.params[1]));
+			if (!Math.isNaN(value)) mmGetBlackBar().alpha = value;
+		}
+		return;
+	}
 	if (event.event.name != "Triggers Alone" && event.event.name != "Triggers Universal") return;
 	var trigger = Std.parseInt(event.event.params[0]);
 	if (trigger == null || Math.isNaN(trigger)) trigger = 0;
