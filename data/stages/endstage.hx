@@ -269,6 +269,16 @@ function mmSetupVhsHud() {
 	mmVhsTime = mmHudText(434, 20, 400, "", "center", true);
 	mmVhsTime.borderSize = 2;
 	mmVhsTime.alpha = 0;
+	// Source adds scoreTxt/ratingTxt before generateSong() adds the moving
+	// notes; the clock and date are added afterwards. CNE keeps receptors
+	// and moving notes in one strumLines group, so put these two labels behind
+	// that group. Appending every label in postCreate covered downscroll notes.
+	if (strumLines != null && members.indexOf(strumLines) >= 0) {
+		for (text in [mmVhsScore, mmVhsRating]) {
+			remove(text, true);
+			insert(members.indexOf(strumLines), text);
+		}
+	}
 	mmVhsTick(0);
 }
 
