@@ -373,6 +373,11 @@ function postCreate() {
 
 function postUpdate(elapsed:Float) {
 	if (mmOldCamPending) mmOldCamApply();
+	mmTvTick(elapsed);
+}
+
+// The source also advances TVStatic while its game-over substate is open.
+function mmTvTick(elapsed:Float) {
 	if (mmStaticShader == null) return;
 	mmStaticTime += elapsed;
 	mmStaticShader.data.iTime.value = [mmStaticTime];

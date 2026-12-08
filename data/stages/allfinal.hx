@@ -60,7 +60,6 @@ function beatHit(curBeat:Int) {
 				// of slowly pushing in.
 				if (mmTorsoDesign != 'idle-alt') {
 					mmTorsoDesign = 'idle-alt';
-					mmLog('act3: torso design -> idle-alt @ beat ' + curBeat + ' (' + Conductor.songPosition + ' ms)');
 				}
 				if (curBeat <= 872 && camGame != null) mmZoomCreep(camGame.zoom + 0.005);
 				act3UltraBody.animation.play('idle-alt', true);
@@ -557,7 +556,6 @@ function mmResync() {
 	var fn = Reflect.field(st, "resyncVocals");
 	if (fn == null || !Reflect.isFunction(fn)) { mmLog("resync: resyncVocals not script-reachable, skipped"); return; }
 	Reflect.callMethod(st, fn, []);
-	mmLog("resync: ok");
 }
 
 function mmFlash(color:Int, dur:Float) {

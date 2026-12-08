@@ -29,12 +29,8 @@ import flixel.text.FlxText;
 //                  is unconditional) and, on the modern song only (1921 sits
 //                  inside the `SONG.song != 'Alone Old'` guard), camHUD starts
 //                  at alpha 0
-// Still not reproduced: the HUD timebar / customHB / timeTxt fades of cases 4/5
-// (the port fades the engine's health bar and the two icons instead, as
-// exesequel.hx does) and the special-game-over cinematic (update()'s
-// curStage == 'betamansion' restart reset - which is also where the source's
-// `goodNight` plate at 9032 lives, on camEst, so that one is not wireable
-// without the substate swap this engine has no script hook for). `bfcolgao`
+// The source's timebar fades use CNE's health bar and icons. The modern
+// special-game-over cinematic is handled by onGameOver below. `bfcolgao`
 // (case 0) *is* built now, for both songs: the source creates it in the stage's
 // own 5178-5192 block, outside any song gate. So is 'Alone Old's own art branch
 // (1987-2014): its three `Beta_Luigi_BG_Assets_*` plates replace the modern
@@ -394,6 +390,37 @@ function postUpdate(elapsed:Float) {
 	// opacity, clamped by the source's explicit thresholds; case 11 stops it.
 	if (boyfriend != null && boyfriend.curCharacter == "bfbetanew" && mmCanFade)
 		boyfriend.alpha = (health > 1.8) ? 0.9 : ((health < 0.4) ? 0.2 : health / 2);
+}
+
+function onGameOver(event) {
+	if (!mmIsAlone()) return;
+	if (mmCam("death", [event]) != true) return;
+	mmCanFade = false;
+	PlayState.instance.executeEvent({name: "Show Song", time: 0, params: ["1", ""]});
+	if (FlxG.sound.music != null) FlxTween.tween(FlxG.sound.music, {volume: 0}, 2, {ease: FlxEase.quadInOut});
+	var ps = PlayState.instance;
+	var pos = ps.scripts.get("mmBfPos");
+	var zoom = ps.scripts.get("mmBfZoom");
+	mmCam("lock", [(pos == null ? 720 : pos[0]) + 220, (pos == null ? 450 : pos[1]) - 40, 1, FlxEase.quadInOut]);
+	mmCam("zoom", [(zoom == null ? 0.8 : zoom) + 0.2, 1, 0, FlxEase.quadInOut]);
+	boyfriend.playAnim("singUPmiss", true, "LOCK");
+	FlxTween.tween(boyfriend, {alpha: 0}, 4, {ease: FlxEase.quadInOut});
+	FlxTween.tween(starmanGF, {alpha: 0}, 4, {ease: FlxEase.quadInOut});
+	FlxTween.tween(camHUD, {alpha: 0}, 1.5, {ease: FlxEase.quadInOut});
+	new FlxTimer().start(2, function(tmr) {
+		var black = mmGetBlackBar();
+		FlxTween.tween(black, {alpha: 0.75}, 5, {ease: FlxEase.quadInOut});
+		var goodNight = new FlxSprite().loadGraphic(Paths.image("modstuff/gameovers/aloneGoodNight"));
+		goodNight.cameras = [mmEst()];
+		goodNight.scale.x = 1.5; goodNight.scale.y = 1.5;
+		goodNight.screenCenter(); goodNight.alpha = 0; add(goodNight);
+		FlxTween.tween(goodNight, {alpha: 1}, 2, {startDelay: 0.5, ease: FlxEase.quadInOut, onComplete: function(twn) {
+			FlxTween.tween(goodNight, {alpha: 0}, 3, {startDelay: 1, ease: FlxEase.quadInOut, onComplete: function(twn) {
+				FlxTween.tween(black, {alpha: 1}, 1, {ease: FlxEase.quadInOut});
+				new FlxTimer().start(1, function(tmr) { FlxG.switchState(new PlayState()); });
+			}});
+		}});
+	});
 }
 
 function mmApplyAloneHiddenState() {

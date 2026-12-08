@@ -392,14 +392,8 @@ function onEvent(event) {
 			// 13797-13798: no FOLLOWCHARS write - case 6 already turned it off.
 			mmCam("lock", [720, 450, 1.4, FlxEase.cubeOut]);
 		case 9:
-			// 13799-13803: `GameOverSubstate.characterName = 'bf-ldo' | 'luigi-ldo'`.
-			// The fork has one global death character; Codename asks the dying
-			// character for its own `gameOverCharacter` (PlayState.gameOver():
-			// `deathCharID.getDefault(charToUse.gameOverCharacter)`), so the two
-			// names go on BF and dad respectively, which is also what makes the
-			// choice in value2 meaningful. The chart sends this 12 times.
-			if (trigger2 == 0) boyfriend.gameOverCharacter = "bf-ldo";
-			else dad.gameOverCharacter = "luigi-ldo";
+			// Source changes one global corpse ID, even when BF loses health.
+			boyfriend.gameOverCharacter = trigger2 == 0 ? "bf-ldo" : "luigi-ldo";
 	}
 }
 // === end MM stage triggers ===

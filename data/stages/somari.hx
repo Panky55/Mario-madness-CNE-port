@@ -37,8 +37,7 @@ import flixel.text.FlxText;
 // only way to gain rings, but the note script (data/notes/Ring Note.hx) is what
 // plays 'ringhit' on the hit, so the stage script only counts.
 //
-// Not ported: `Main.fpsVar.visible = false`, `specialGameOver = true` (the
-// special game-over cinematic is stage-independent engine state), `stream = 1`
+// Not ported: `Main.fpsVar.visible = false`, `stream = 1`
 // and case 0's `if (!paused)` guard - a Codename script has no pause flag. Case
 // 0 is ported for completeness even though the chart never sends it (the chart
 // uses 1 only).
@@ -402,6 +401,28 @@ function postUpdate(elapsed:Float) {
 		mmRingText.text = ((mmRing < 10) ? "0" : "") + Std.string(mmRing);
 	if (mmScoreTxt != null)
 		mmScoreTxt.text = mmFormatMario(songScore, 6);
+}
+
+// PlayState.hx:8882-8915: ring-out stays in the handheld stage, rather than
+// opening the engine's ordinary BF death screen.
+function onGameOver(event) {
+	var api = PlayState.instance.scripts.get("mmCamera");
+	if (api == null || api.death(event) != true) return;
+	FlxG.sound.play(Paths.sound("ringout"));
+	boyfriend.playAnim("death", true, "LOCK");
+	if (gf != null) { gf.danceOnBeat = false; gf.playAnim("die", true, "LOCK"); }
+	FlxTween.cancelTweensOf(boyfriend);
+	FlxTween.tween(boyfriend, {y: boyfriend.y - 100}, 0.5, {ease: FlxEase.quadOut, onComplete: function(twn) {
+		if (FlxG.sound.music != null) FlxG.sound.music.pause();
+		FlxTween.tween(boyfriend, {y: 1600}, 0.7, {ease: FlxEase.quadIn});
+	}});
+	if (gf != null) {
+		FlxTween.cancelTweensOf(gf);
+		FlxTween.tween(gf, {y: gf.y - 120}, 0.6, {ease: FlxEase.quadOut, onComplete: function(twn) {
+			FlxTween.tween(gf, {y: 1600}, 1, {ease: FlxEase.quadIn});
+		}});
+	}
+	new FlxTimer().start(1.5, function(tmr) { FlxG.switchState(new PlayState()); });
 }
 
 // 15654-15659: `ring++` for a hit Ring Note. The 'ringhit' sound belongs to

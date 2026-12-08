@@ -963,7 +963,7 @@ function mmPreloadAll() {
 // off the state (the substate's loss SFX and its music - Psych's
 // `deathSoundName`/`loopSoundName`), so each goes there; every write sits
 // behind an `Assets.exists` check so a missing file cannot take the death
-// screen down. `endSoundName` stays the engine's own 'gameOverEnd'.
+// screen down. The modern loss script also supplies the source retry music.
 function mmGameOver() {
 	if (boyfriend != null && Assets.exists(Paths.xml("characters/picodeath")))
 		boyfriend.gameOverCharacter = "picodeath";

@@ -1,5 +1,7 @@
 import Date;
 import flixel.text.FlxText.FlxTextBorderStyle;
+import funkin.menus.FreeplayState;
+import funkin.menus.StoryMenuState;
 
 // === MM stage triggers (auto) ===
 // 'Triggers Apparition' - ported from PlayState.hx (case 'Triggers Apparition').
@@ -377,6 +379,72 @@ function onEvent(event) {
 	}
 }
 
+var mmWarioDying:Bool = false;
+var mmWarioDead:Bool = false;
+var mmWarioLeaving:Bool = false;
+
+function onGameOver(event) {
+	if (!mmWarioTvOn()) return;
+	var api = PlayState.instance.scripts.get("mmCamera");
+	if (api == null || api.death(event) != true) return;
+	mmWarioDying = true;
+	PlayState.instance.executeEvent({name: "Show Song", time: 0, params: ["1", ""]});
+	api.zoom(1.1, 0.5, 0, FlxEase.quadInOut);
+	FlxTween.tween(camHUD, {alpha: 0}, 0.5, {ease: FlxEase.quadInOut});
+	if (FlxG.sound.music != null) FlxTween.tween(FlxG.sound.music, {volume: 0}, 0.5, {ease: FlxEase.quadInOut});
+	var mouth = new FlxSprite(-65, 65);
+	mouth.frames = Paths.getSparrowAtlas("mario/Wario/Apparition_Game_Over");
+	mouth.animation.addByPrefix("open", "wario open mouth", 20, false);
+	mouth.animation.addByPrefix("close", "wario bite", 24, false);
+	mouth.antialiasing = true;
+	new FlxTimer().start(0.5, function(tmr) {
+		var at:Int = members.indexOf(bfext);
+		insert(at < 0 ? members.length : Std.int(Math.max(0, at - 1)), mouth);
+		dad.visible = false;
+		mouth.animation.play("open", true);
+		FlxTween.tween(mouth, {x: -100, y: 155}, 1.5);
+		FlxG.sound.play(Paths.music("Wario/APPdeath"));
+		new FlxTimer().start(0.5, function(tmr) {
+			remove(bfFall, true);
+			insert(members.indexOf(mouth) + 1, bfFall);
+			// Source uses boyfriendGroup's placement, before character offsets.
+			bfFall.x = boyfriend.x - 70; bfFall.y = boyfriend.y + 150;
+			bfFall.visible = true; bfFall.alpha = 1;
+			for (part in [bftors, bftorsmiss, bfext, bfextmiss, boyfriend]) if (part != null) part.visible = false;
+			bfFall.animation.play("fall", true);
+			FlxTween.tween(bfFall, {y: bfFall.y - 60}, 1, {ease: FlxEase.backOut, onComplete: function(twn) {
+				new FlxTimer().start(0.9, function(tmr) {
+					remove(mouth, true); insert(members.indexOf(bfFall) + 1, mouth);
+					mouth.animation.play("close", true);
+					mouth.scale.x = 0.95; mouth.scale.y = 0.95; mouth.x = -85; mouth.y = 65;
+					bgwario.visible = false;
+					new FlxTimer().start(0.1, function(tmr) { camGame.shake(0.01, 0.1); });
+					new FlxTimer().start(1, function(tmr) { mmWarioDead = true; FlxG.sound.playMusic(Paths.music("Wario/APPgameover"), 1, true); });
+				});
+			}});
+		});
+	});
+}
+
+function mmWarioDeathInput() {
+	if (!mmWarioDead || mmWarioLeaving) return;
+	if (controls.BACK) {
+		mmWarioLeaving = true;
+		if (FlxG.sound.music != null) FlxG.sound.music.stop();
+		PlayState.deathCounter = 0;
+		FlxG.switchState(PlayState.isStoryMode ? new StoryMenuState() : new FreeplayState());
+	} else if (controls.ACCEPT) {
+		mmWarioLeaving = true;
+		if (FlxG.sound.music != null) FlxG.sound.music.stop();
+		FlxG.sound.play(Paths.music("Wario/APPconfirm"));
+		new FlxTimer().start(2, function(tmr) {
+			var black = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.BLACK);
+			black.cameras = [mmEst()]; black.alpha = 0; add(black);
+			FlxTween.tween(black, {alpha: 1}, 2.5, {ease: FlxEase.quadInOut, onComplete: function(twn) { FlxG.switchState(new PlayState()); }});
+		});
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Per-frame: the BF leg layers
 // ---------------------------------------------------------------------------
@@ -402,6 +470,7 @@ function onEvent(event) {
 function postUpdate(elapsed:Float) {
 	mmTvTick(elapsed);
 	mmVhsTick(elapsed);
+	if (mmWarioDying) { mmWarioDeathInput(); return; }
 	if (boyfriend == null) return;
 	if (boyfriend.curCharacter != "bfrunv2") return;
 

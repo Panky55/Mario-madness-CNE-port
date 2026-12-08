@@ -374,13 +374,9 @@ function mmPreloadCharacters() {
 // the two sounds on the state (`lossSFX`, `gameOverSong`), so every stage's set
 // is applied here from one table, the way the preloads are.
 //
-// `endSoundName` is deliberately not ported: the engine plays `retrySFX`
-// through `Paths.sound` (GameOverSubstate.endBullshit) while the fork's files
-// live in `music/` and are played with `Paths.music`, so a name that resolves in
-// the fork would resolve to nothing here - the engine's own 'gameOverEnd' is
-// left in place (the decision meatworld.hx's mmGameOver documents).
-// `hasVA`/`vaCount` need the fork's voice-line system, which Codename has no
-// equivalent for.
+// Current songs use data/gameover/madness for the source's screen layout,
+// animation timing, voice lines and music-folder retry cues. Old songs keep
+// their existing native substate configuration below.
 //
 // Format: stage|character|lossSFX|gameOverSong; '' leaves the field alone. A
 // `_#` in the loop is the fork's `FlxG.random.int(1, 24)` (Nourishing Blood's
@@ -449,6 +445,64 @@ function mmGameOverConfig() {
 		mmGameOverApply(row);
 		return;
 	}
+}
+
+function onGameOver(event) {
+	if (event.cancelled || mmLegacySong()) return;
+	// The alternate legacy chart shares Unbeatable's display name.
+	if (mmStageName() == "nesbeat" && ["oldchart", "unbeatable-oldchart"].indexOf(PlayState.difficulty) >= 0) return;
+	var st = mmStageName();
+	// These stages own their death sequence, including the two existing ports.
+	if (["allfinal", "realbg", "somari", "betamansion"].indexOf(st) >= 0) return;
+	if (st == "warioworld" && mmSongName() != "Forbidden Star") return;
+	GameOverSubstate.script = "data/gameover/madness";
+	if (event.deathCharID == null || event.deathCharID == "bf-dead") event.deathCharID = "bf";
+	event.isPlayer = true;
+	// Psych constructs the corpse at BF's screen position. CNE stores the
+	// character placement in its drawing offset, then passes world coordinates.
+	var live = boyfriend;
+	if (strumLines != null && strumLines.members.length > 1) {
+		var line = strumLines.members[1];
+		if (line != null && line.characters.length > 0) live = line.characters[0];
+	}
+	if (live != null) {
+		var side = live.isPlayer != live.playerOffsets ? 1 : -1;
+		event.x = live.x - side * live.globalOffset.x - camGame.scroll.x * live.scrollFactor.x;
+		event.y = live.y + live.globalOffset.y - camGame.scroll.y * live.scrollFactor.y;
+	}
+}
+
+var mmSceneDeath:Bool = false;
+
+function mmBeginSceneDeath(event):Bool {
+	event.cancelled = true;
+	if (mmSceneDeath) return false;
+	mmSceneDeath = true;
+	var ps = PlayState.instance;
+	ps.canDie = false;
+	ps.canDadDie = false;
+	ps.canPause = false;
+	ps.inCutscene = true;
+	ps.endingSong = true;
+	PlayState.deathCounter += 1;
+	if (gf != null) gf.danceOnBeat = false;
+	if (ps.vocals != null) ps.vocals.volume = 0;
+	for (line in strumLines.members) {
+		if (line == null) continue;
+		if (line.vocals != null) line.vocals.volume = 0;
+		for (char in line.characters) if (char != null) char.danceOnBeat = false;
+		for (note in line.notes.members.copy()) if (note != null) line.deleteNote(note);
+	}
+	mmFollow = false;
+	mmZoomFollow = false;
+	mmStartCam = null;
+	mmForcePos(camFollow.x, camFollow.y, false);
+	mmZoomStop();
+	return true;
+}
+
+function onSongEnd(event) {
+	if (mmSceneDeath) event.cancelled = true;
 }
 
 function postCreate() {
@@ -729,6 +783,7 @@ function mmReleaseForce() {
 // would be overwritten before the camera ever reads it.
 function mmCameraApi() {
 	return {
+		death: mmBeginSceneDeath,
 		lock: function(x:Float, y:Float, sec:Float, ease) mmLockTo(x, y, sec, ease),
 		// The source's `{startDelay: n}` pans (Golden Land 10764, Thalassophobia
 		// 13916): the lock only takes the camera once the delay is up, until then
