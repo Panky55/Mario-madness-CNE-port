@@ -619,6 +619,8 @@ function onEvent(event) {
 			// source's 610/720 fraction rather than a bare 610 on a taller HUD.
 			var msg:String = Std.string(event.event.params[1]);
 			if (msg == null) break;
+			// Mario sings in red; Luigi's final reply stays green.
+			var lyricColor = (mmIsAlone() && msg != "Oh..." && msg != "Mario...") ? 0xFFFF1F1F : 0xFF198C0E;
 			var hudW:Float = (camHUD != null) ? camHUD.width : FlxG.width;
 			var hudH:Float = (camHUD != null) ? camHUD.height : FlxG.height;
 			var boxW:Float = 720 * (hudW / 1280);
@@ -631,7 +633,7 @@ function onEvent(event) {
 					else line = msg.charAt(i);
 				}
 				var text = new FlxText(boxX, boxY, boxW, line, 30);
-				text.setFormat(Paths.font("vcr.ttf"), 30, 0xFF198C0E, "center");
+				text.setFormat(Paths.font("vcr.ttf"), 30, lyricColor, "center");
 				text.borderSize = 1.25;
 				text.cameras = [camHUD];
 				text.alpha = 0;
