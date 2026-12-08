@@ -478,6 +478,7 @@ function mmBeginSceneDeath(event):Bool {
 	event.cancelled = true;
 	if (mmSceneDeath) return false;
 	mmSceneDeath = true;
+	mmAloneRestoreFollow();
 	var ps = PlayState.instance;
 	ps.canDie = false;
 	ps.canDadDie = false;
@@ -1678,6 +1679,50 @@ function mmOgnCameraBeat(trigger:Int) {
 
 // 'Triggers Alone' (PlayState.hx). 7 = the 'Alone Mario' reveal, 10 = back to
 // the section camera at zoom 0.8.
+var mmAloneFollowLerp = null;
+var mmAlonePanCamera = null;
+
+function mmAloneRestoreFollow() {
+	if (mmAloneFollowLerp == null) return;
+	mmAlonePanCamera.followLerp = mmAloneFollowLerp;
+	mmAloneFollowLerp = null;
+	mmAlonePanCamera = null;
+}
+
+function mmAloneRevealCamera() {
+	mmAloneRestoreFollow();
+	mmZoomStop();
+	var camera = FlxG.camera;
+	// Source tweens camGame.zoom itself. Set Cam Zoom changes its eventual
+	// follow target to 0.55, without snapping the current zoom to that value.
+	defaultCamZoom = camera.zoom;
+	// The source pans camFollowPos, the camera's visible centre, rather than
+	// its pending character target. Follow at once during this tween so CNE
+	// does not add a second layer of easing to the source's two-second curve.
+	mmForcePos(camera.scroll.x + camera.width * 0.5 - camFollow.width * 0.5,
+		camera.scroll.y + camera.height * 0.5 - camFollow.height * 0.5, true);
+	mmAloneFollowLerp = camera.followLerp;
+	mmAlonePanCamera = camera;
+	camera.followLerp = 1;
+	mmOvTo = [720.0, -100.0];
+	mmPosTween = FlxTween.tween(mmOv, {x: 720.0, y: -100.0}, 2, {ease: FlxEase.cubeInOut, onComplete: function(twn) {
+		// Land before character follow resumes, as in the source's onComplete.
+		camera.scroll.x = mmOv.x + camFollow.width * 0.5 - camera.width * 0.5;
+		camera.scroll.y = mmOv.y + camFollow.height * 0.5 - camera.height * 0.5;
+		mmPosTween = null;
+		mmOvTo = null;
+		mmAloneRestoreFollow();
+		mmFollow = true;
+		mmZoomFollow = true;
+	}});
+	mmZoomDriveTo(0.65, 2, 0, FlxEase.quadInOut);
+}
+
+function destroy() {
+	if (mmAloneFollowLerp != null && mmPosTween != null) mmPosTween.cancel();
+	mmAloneRestoreFollow();
+}
+
 function mmAloneTrigger(trigger:Int) {
 	if (trigger == 7) {
 		// 'Alone Mario' reveal: `triggerEventNote('Set Cam Zoom', '0.55', '')`
@@ -1686,8 +1731,7 @@ function mmAloneTrigger(trigger:Int) {
 		// tweened to 0.65 over 2s quadInOut, camFollowPos tweened to
 		// (720, DAD_CAM_Y - 175 = -100) over 2s cubeInOut, and *both* flags come
 		// back on in that tween's onComplete - i.e. the camera drifts the last
-		// 175px back up to the new DAD_CAM when the reveal ends. The lock carries
-		// the tween; the timer is the onComplete.
+		// 175px back up to the new DAD_CAM when the reveal ends.
 		mmFollow = false;
 		mmZoomFollow = false;
 		mmDadPos = [720, 75];
@@ -1695,12 +1739,16 @@ function mmAloneTrigger(trigger:Int) {
 		mmBfZoom = 0.55;
 		mmGfZoom = 0.55;
 		defaultCamZoom = 0.55;
-		mmLockTo(720.0, -100.0, 2.0, FlxEase.cubeInOut);
-		mmZoomDriveTo(0.65, 2, 0, FlxEase.quadInOut);
-		new FlxTimer().start(2, function(tmr) { mmFollow = true; mmZoomFollow = true; });
+		if (!mmLegacySong()) mmAloneRevealCamera();
+		else {
+			mmLockTo(720.0, -100.0, 2.0, FlxEase.cubeInOut);
+			mmZoomDriveTo(0.65, 2, 0, FlxEase.quadInOut);
+			new FlxTimer().start(2, function(tmr) { mmFollow = true; mmZoomFollow = true; });
+		}
 	} else if (trigger == 10) {
 		// DAD_CAM = (420, 450), 'Set Cam Zoom' 0.8 - all three zooms and
 		// defaultCamZoom, not just dad's.
+		mmAloneRestoreFollow();
 		mmOvTo = null;
 		mmFollow = true;
 		mmZoomFollow = true;
