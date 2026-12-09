@@ -386,6 +386,10 @@ var mmGfScaleX:Float = 1;
 var mmGfScaleY:Float = 1;
 
 function postUpdate(elapsed:Float) {
+	// PlayState.hx:7986-7990 ties scoreTxt (including misses/rating) to
+	// customHB.alpha. The intro sets it to zero; case 4 reveals the frame.
+	if (mmIsAlone() && scoreTxt != null && healthBarBG != null)
+		scoreTxt.alpha = healthBarBG.alpha;
 	// 8145-8154: after case 6's fade completes, health drives the ghost BF's
 	// opacity, clamped by the source's explicit thresholds; case 11 stops it.
 	if (boyfriend != null && boyfriend.curCharacter == "bfbetanew" && mmCanFade)
