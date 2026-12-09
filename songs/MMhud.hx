@@ -317,11 +317,20 @@ function onEvent(event) {
 	if (mmHudStage == "exesequel" && (universal || name == "Triggers Starman Slaughter") && trigger == 16)
 		mmHudFadeTime(0, 0.5, FlxEase.linear);
 	if (mmHudStage == "nesbeat" && (universal || name == "Triggers Unbeatable")) {
+		// Source customHB alpha also drives the fill, frame and score line
+		// (PlayState.hx:7986-7990), including its misses and rating.
+		var hideFinale = trigger == 20 && Std.parseFloat(event.event.params[1]) == 1;
+		if (trigger == 9 || hideFinale) {
+			var duration = hideFinale ? 0.5 : 1;
+			for (s in [healthBar, healthBarBG, scoreTxt, missesTxt, accuracyTxt])
+				FlxTween.tween(s, {alpha: 0}, duration, {ease: hideFinale ? FlxEase.quadInOut : FlxEase.linear});
+		} else if (trigger == 10) {
+			for (s in [healthBar, healthBarBG, scoreTxt, missesTxt, accuracyTxt]) s.alpha = 1;
+		}
 		if (trigger == 9) {
 			mmHudFadeTime(0, 1, FlxEase.linear);
-			FlxTween.tween(healthBarBG, {alpha: 0}, 1);
 		} else if (trigger == 10) {
-			for (s in [mmHudTime, mmHudTimeBar, healthBarBG]) if (s != null) s.alpha = 1;
+			for (s in [mmHudTime, mmHudTimeBar]) if (s != null) s.alpha = 1;
 		}
 	}
 }

@@ -407,15 +407,16 @@ function mmIcon(sheet:String, isAtlas:Bool) {
 		s.animation.add("win", [0], 10, true);
 		s.animation.add("lose", [1], 10, true);
 	}
+	s.antialiasing = Options.antialiasing;
 	s.cameras = [camHUD];
 	add(s);
 	return s;
 }
 
 function mmBuildIcons() {
-	mmIconLG = mmIcon("icons/icon-LG", false);
-	mmIconW4 = mmIcon("icons/icon-W4R", false);
 	mmIconY0 = mmIcon("icons/icon-Y0SH", false);
+	mmIconW4 = mmIcon("icons/icon-W4R", false);
+	mmIconLG = mmIcon("icons/icon-LG", false);
 	mmIconLG.visible = false;
 	mmIconW4.visible = false;
 	mmIconY0.visible = false;
@@ -425,11 +426,18 @@ function mmBuildIcons() {
 		"2MX", "omega", "cdpeach", "peachex", "secret", "stanley", "sys",
 		"turmoil", "v", "wario", "wdwluigi", "BEEGY0SH"];
 	for (n in names) mmIconA4.animation.addByPrefix(n, n, 1, false);
+	mmIconA4.animation.play("BEEGY0SH");
 	mmIconA4.visible = false;
 
 	mmIconA42 = mmIcon("mario/allfinal/act4/iconAct4", true);
 	mmIconA42.animation.addByPrefix("yoshiex", "yoshiex", 1, false);
+	mmIconA42.animation.play("yoshiex");
 	mmIconA42.visible = false;
+}
+
+// Source offsets use screen coordinates; Codename mirrors camHUD in downscroll.
+function mmIconRow(icon, anchor, offset:Float):Float {
+	return anchor.y + (mmDownScroll() ? anchor.height - icon.height - offset : offset);
 }
 
 // --------------------------------------------------------------------------
@@ -1198,11 +1206,12 @@ function mmAct2Trig(v:Int) {
 			if (mmIconLG != null) {
 				// Source (case 2/1) parks the extra icons around the opponent's icon
 				// and slides them in over the next two triggers.
-				var ipy:Float = (iconP2 != null) ? iconP2.y : 0;
 				var off:Float = mmDownScroll() ? -250 : 250;
-				mmIconLG.y = ipy;
-				mmIconW4.y = ipy + 75 + off;
-				mmIconY0.y = ipy - 75 + off;
+				if (iconP2 != null) {
+					mmIconLG.y = mmIconRow(mmIconLG, iconP2, 0);
+					mmIconW4.y = mmIconRow(mmIconW4, iconP2, 75 + off);
+					mmIconY0.y = mmIconRow(mmIconY0, iconP2, -75 + off);
+				}
 				mmIconLG.visible = true;
 			}
 			if (iconP2 != null) iconP2.visible = false;
@@ -1228,7 +1237,7 @@ function mmAct2Trig(v:Int) {
 			}
 			if (mmIconW4 != null) {
 				mmIconW4.visible = true;
-				FlxTween.tween(mmIconW4, {y: mmIconW4.y + (mmDownScroll() ? 230 : -280)}, 2, {ease: FlxEase.circOut});
+				FlxTween.tween(mmIconW4, {y: mmIconW4.y + (mmDownScroll() ? -230 : -280)}, 2, {ease: FlxEase.circOut});
 			}
 			FlxTween.tween(act2WPipe, {y: act2WPipe.y - 800}, 2, {ease: FlxEase.circOut});
 		case 3:
@@ -1236,7 +1245,7 @@ function mmAct2Trig(v:Int) {
 			funnylayer0.x = 850; funnylayer0.y = 1000;
 			if (mmIconY0 != null) {
 				mmIconY0.visible = true;
-				FlxTween.tween(mmIconY0, {y: mmIconY0.y + (mmDownScroll() ? 280 : -230)}, 2, {ease: FlxEase.circOut});
+				FlxTween.tween(mmIconY0, {y: mmIconY0.y + (mmDownScroll() ? -280 : -230)}, 2, {ease: FlxEase.circOut});
 			}
 			// Source: tween(act2Sky.velocity, {x: -700}, 1.6, cubeOut).
 			mmSkyTo(-700, 1.6, FlxEase.cubeOut);
@@ -1396,10 +1405,9 @@ function mmAct4Trig(v:Int) {
 			if (b40 != null) mmPlaceGroup(b40, 810, -75);
 			// Source parks the act 4 icons where the act 2/3 ones ended up and puts
 			// them in the HUD list just before the opponent's icon.
-			var i4y:Float = (mmIconY0 != null) ? mmIconY0.y : 0;
-			if (mmDownScroll() && mmIconW4 != null) i4y = mmIconW4.y;
+			var i4anchor = mmDownScroll() ? mmIconW4 : mmIconY0;
 			if (mmIconA4 != null) {
-				mmIconA4.y = i4y;
+				if (i4anchor != null) mmIconA4.y = mmIconRow(mmIconA4, i4anchor, 0);
 				mmIconA4.visible = false;
 				if (iconP2 != null && members.indexOf(iconP2) >= 0) {
 					remove(mmIconA4);
@@ -1408,7 +1416,7 @@ function mmAct4Trig(v:Int) {
 			}
 			if (mmIconA42 != null) {
 				if (mmIconA4 != null) {
-					mmIconA42.y = mmIconA4.y + (mmDownScroll() ? -90 : 70);
+					mmIconA42.y = mmIconRow(mmIconA42, mmIconA4, mmDownScroll() ? -90 : 70);
 					remove(mmIconA42);
 					insert(members.indexOf(mmIconA4), mmIconA42);
 				}
@@ -1655,6 +1663,14 @@ function update(elapsed:Float) {
 var mmFunnyTimers:Array<FlxTimer> = [];
 
 function onNoteHit(event) {
+	// Source opponentNoteHit brightens both voice icons, including on holds.
+	// Use the chart side: event.player is also false for BF under botplay.
+	var ps = PlayState.instance;
+	if (!event.cancelled && event.note != null && ps != null && ps.strumLines != null
+		&& ps.strumLines.members.length > 0 && event.note.strumLine == ps.strumLines.members[0] && iconP2 != null) {
+		if (mmIconA4 != null) mmIconA4.alpha = iconP2.alpha * 0.7;
+		if (mmIconA42 != null) mmIconA42.alpha = iconP2.alpha * 0.7;
+	}
 	// Source beat-zoom guard: on allfinal the engine's every-4-beats camera zoom
 	// bump is skipped once the act 4 death flash has turned red
 	// (`if (act2WhiteFlash.color != FlxColor.RED)` around `FlxG.camera.zoom +=

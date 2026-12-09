@@ -6,7 +6,7 @@
 // value1 = 0 show / 1 hide). Until now this port only drew the song name, so
 // every title card showed a blank author line and no bars.
 //
-// All-Stars is the one song whose card changes while the song plays: its chart
+// All-Stars and Unbeatable change their cards as the song progresses. All-Stars' chart
 // shows this card once per act (3.2s, 107.2s, 240.0s and 361.9s, 'Show Song'
 // 0/1 twice each) and the fork swaps the two texts at every act change from
 // its 'Triggers All-Stars' handler (9831-9832 act 2 'Sandi ft. Kenny L',
@@ -22,10 +22,7 @@
 //     warp zone mode, so `isWarp` is never true;
 //   * the per-stage HUD hiding that follows the card on somari/endstage/
 //     warioworld (5486-5510), which belongs to those stages' own port;
-//   * Unbeatable's move of the whole card onto `camOther` (14261-14271, above
-//     every HUD layer) - the layer below is the camEst half of the source's
-//     camera work; lifting the card above camHUD for that one song is not
-//     reproduced.
+// Unbeatable places the card above the HUD, matching camOther (14261-14271).
 //
 // Camera: the source does not draw this card on camHUD. `titleText`/`autorText`
 // are moved to Psych's `camEst` at 5625-5626 and the two bars are built on it
@@ -109,6 +106,14 @@ function mmCardBelowHud() {
 		return;
 	}
 	list.remove(mmCardCam); // no-op when it is not in the list yet
+	if (curStage == "nesbeat") {
+		list.push(mmCardCam);
+		var order:Array<FlxCamera> = [];
+		for (camera in list) order.push(camera);
+		FlxG.cameras.setOrder(order, null);
+		mmCardCamPlaced = true;
+		return;
+	}
 	var at:Int = (camHUD != null) ? list.indexOf(camHUD) : -1;
 	if (at < 0) {
 		list.push(mmCardCam); // no camHUD yet: stay on top and try again next frame
@@ -329,9 +334,28 @@ function mmCardShow() {
 	// showing (its name and its author are the two texts on the card).
 	if (mmKey(mmLiveName) == "allstars" && window != null)
 		window.title = "Friday Night Funkin': Mario's Madness | " + mmTitleText + " | " + mmAuthorText;
+	if (mmKey(mmLiveName) == "unbeatable" && window != null)
+		window.title = "Friday Night Funkin': Mario's Madness | Unbeatable | RedTV53 ft. theWAHbox, scrumbo_, FriedFrick & Ironik";
 }
 
 function onEvent(event) {
+	if (mmKey(mmLiveName) == "unbeatable" && (event.event.name == "Triggers Universal" || event.event.name == "Triggers Unbeatable")) {
+		var trigger = Std.parseFloat(Std.string(event.event.params[0]));
+		var sub = Std.parseFloat(Std.string(event.event.params[1]));
+		if (trigger == 0.5) {
+			mmTitleText = "Unbeatable(Level 1)";
+			mmAuthorText = "RedTV53 ft. Ironik";
+		} else if (trigger == 2) {
+			mmTitleText = "Unbeatable(Level 2)";
+			mmAuthorText = "scrumbo_";
+		} else if (trigger == 11 && sub == 4) {
+			mmTitleText = "Unbeatable(Level 3)";
+			mmAuthorText = "theWAHbox ft. RedTV53";
+		} else if (trigger == 17 && sub == 2) {
+			mmTitleText = "Unbeatable(Level 4)";
+			mmAuthorText = "RedTV53 ft. FriedFrick";
+		}
+	}
 	// All-Stars swaps the card's two texts at every act change, from the same
 	// 'Triggers All-Stars' case the stage script mirrors - trigger 2/3/4 with
 	// value2 0 (PlayState.hx 9831-9832 act 2, 9979-9980 act 3, 10083-10084 act

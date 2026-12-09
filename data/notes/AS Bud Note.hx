@@ -10,6 +10,7 @@ function singName(dir:Int):String {
 }
 
 function onNoteHit(event) {
+	if (curStage == "nesbeat") return; // stage resolves the live cast after swaps
 	if (event.noteType != "AS Bud Note") return;
 	event.preventAnim();
 	var anim = singName(event.direction);

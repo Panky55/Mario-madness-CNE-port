@@ -30,21 +30,17 @@ function beatHit(curBeat:Int) {
 	}
 }
 
-// === MM stage triggers (auto) ===
+// Stage triggers
 // 'Triggers Unbeatable' - ported from PlayState.hx (case 'Triggers Unbeatable',
 // a ~750 line stage cutscene). This is a *feasible subset*: it reproduces the
 // stage-art choreography (duck / bowser / TV-static cutscenes, clown car,
 // fire bar, ycbu lightning & heads, spawned duck / bullet / podoboos) plus the
 // character swaps, health changes and camera fades.
 //
-// Deliberately NOT reproduced (no Codename equivalent or engine-internal):
-// titleText/autorText, resyncVocals() and the HUD-only pieces
-// (timeBar/timeTxt/scoreTxt/customHB/healthFake, ycbuIconPos*). The 'Play
-// Animation' / 'Screen Shake' / 'Add Camera Zoom' cross-event calls are
-// inlined. Case 33 is the one case with no branch below: it moves the song-name
-// finale icons only (the iconW4 / iconY0 fades and the ycbuIconPos1/2/3 swaps),
-// and this port has no sprite for them - the chart sends it eleven times through
-// the finale.
+// MMhud handles health/score and timer fades. Show Song handles the level
+// title cards. The finale opponent icons and trigger 33's slot swaps live here.
+// The source's unused fake-health ending and explicit audio resync calls are
+// omitted. Play Animation, Screen Shake and Add Camera Zoom are inlined.
 //
 // The camEst layer the source gives this stage's overlay art - the two lightning
 // strips, the two head columns, the crosshair and the static (2616-2696) - is
@@ -110,6 +106,47 @@ var mmYcbuTextTimers = [];
 var mmTurnTarget = 0;
 var mmTurnWasPlayer = false;
 var mmNomiss:Bool = false;      // source `nomiss` (586), armed by case 9/10
+var mmFinalIcons = [];
+var mmFinalIconPositions = [{x: 0.0, y: 0.0}, {x: -85.0, y: 50.0}, {x: -85.0, y: -50.0}];
+var mmHeadSpacing:Float = 0;
+var mmBowserIdleTimer = null;
+
+function mmCreateFinalIcons() {
+	for (name in ["sys", "hunt", "bowser"]) {
+		var icon = new FlxSprite().loadGraphic(Paths.image("icons/icon-" + name));
+		icon.loadGraphic(Paths.image("icons/icon-" + name), true, Std.int(icon.width / 2), Std.int(icon.height));
+		icon.animation.add("win", [0], 10, true);
+		icon.animation.add("lose", [1], 10, true);
+		icon.animation.play("win");
+		icon.antialiasing = Options.antialiasing;
+		icon.cameras = [camHUD];
+		icon.visible = false;
+		mmFinalIcons.push(icon);
+		insert(members.indexOf(iconP2) + 1, icon);
+	}
+}
+
+function mmUpdateFinalIcons() {
+	for (i in 0...mmFinalIcons.length) {
+		var icon = mmFinalIcons[i];
+		var pos = mmFinalIconPositions[i];
+		icon.x = iconP2.x + pos.x;
+		icon.y = iconP2.y + (mmDownScroll() ? -pos.y : pos.y);
+		icon.scale.set(iconP2.scale.x, iconP2.scale.y);
+		icon.animation.play(health < 1.6 ? "win" : "lose");
+	}
+}
+
+function mmRotateFinalIcons(reverse:Bool) {
+	// Snapshot all three targets before starting any tween.
+	var targets = [];
+	for (i in 0...3) {
+		var pos = mmFinalIconPositions[(i + (reverse ? 1 : 2)) % 3];
+		targets.push({x: pos.x, y: pos.y});
+	}
+	for (i in 0...3)
+		FlxTween.tween(mmFinalIconPositions[i], targets[i], 0.2, {ease: FlxEase.quadOut});
+}
 
 // The source reassigns its cast fields on a swap; a stage script's globals
 // remain snapshots. Resolve every later cast write and draw-order anchor from
@@ -274,27 +311,24 @@ function mmHeadRow(lead) {
 	return g;
 }
 
-// FlxBackdrop derives its vertical tiles from the sprite's own y, so the copies
-// are that lattice - `phase + i * step`, wrapped once per turn of the column -
-// with `phase` the leader's y taken modulo the turn. The wrap shifts a copy by
-// whole tiles, which is invisible: every copy is the same head.
+// Repeat the source's (frame height + spacing) lattice from one row above the
+// viewport. This keeps the top edge filled while the leader travels offscreen.
 function mmHeadTick() {
 	for (g in mmHeadRows) {
 		var lead = g.lead;
 		if (lead == null || lead.frames == null) continue;
-		var step:Float = lead.frameHeight * lead.scale.y;
+		var step:Float = (lead.frameHeight + mmHeadSpacing) * lead.scale.y;
 		if (!(step > 0)) step = mmHeadStepBase;
-		var span:Float = step * g.sprs.length;
-		var phase:Float = lead.y % span;
-		if (phase < 0) phase += span;
+		var phase:Float = lead.y % step;
+		if (phase < 0) phase += step;
+		phase -= step;
 		var i:Int = 0;
 		for (c in g.sprs) {
 			var y:Float = phase + i * step;
-			if (y >= span) y -= span;
 			c.x = lead.x;
 			c.y = y;
 			c.flipX = lead.flipX;
-			c.visible = lead.visible;
+			c.visible = lead.visible && Math.abs(y - lead.y) > 0.01;
 			c.alpha = lead.alpha;
 			i += 1;
 		}
@@ -302,10 +336,8 @@ function mmHeadTick() {
 	}
 }
 
-// A name change replays every copy, and for the looping spin a frame that wrapped
-// back to 0 does the same - that is what keeps a cycle-aligned rotation looking
-// like one column. The two one-shot poses ('gyromite', 'lakitu') hold their last
-// frame like the leader, so they need no replay once started.
+// Match the leader's exact frame, including restarts of the same one-shot pose
+// from lyric events. FlxBackdrop draws every tile from that one current frame.
 function mmHeadAnim(g) {
 	var lead = g.lead;
 	if (lead == null) return;
@@ -318,12 +350,12 @@ function mmHeadAnim(g) {
 		g.loop = (name == 'LOL');
 		g.cf = cf;
 		for (c in g.sprs) c.animation.play(name, true);
-		return;
 	}
 	if (g.loop && cf < g.cf) {
 		for (c in g.sprs) c.animation.play(name, true);
 	}
 	g.cf = cf;
+	for (c in g.sprs) c.animation.frameIndex = cf;
 }
 
 // ---------------------------------------------------------------------------
@@ -405,6 +437,7 @@ function mmTvStack() {
 }
 
 function postUpdate(elapsed:Float) {
+	mmUpdateFinalIcons();
 	// The camEst layer lands under camHUD once camHUD exists, and the head
 	// columns follow their leaders.
 	mmEstBelowHud();
@@ -472,6 +505,10 @@ function postUpdate(elapsed:Float) {
 // meatworld.hx/somari.hx use.
 function onPlayerMiss(event) {
 	if (mmNomiss) health = 0;
+	if (event.noteType == "GF Sing") {
+		event.preventAnim();
+		mmGfChar().playAnim(["singLEFTmiss", "singDOWNmiss", "singUPmiss", "singRIGHTmiss"][event.direction], true);
+	}
 }
 
 // 15612-15635 (`goodNoteHit`, so player notes only): on the 'Hey!' note BF
@@ -482,6 +519,30 @@ function onPlayerMiss(event) {
 // before the dance resumes. data/notes/Hey!.hx stands its girlfriend half down
 // while this stage is active.
 function onNoteHit(event) {
+	var type = event.noteType;
+	if (type == "GF Sing" || type == "GF Duet" || type == "AS Bud Note") {
+		event.preventAnim();
+		var suffix = event.animSuffix == null ? "" : event.animSuffix;
+		var girlfriend = mmGfChar();
+		girlfriend.playSingAnim(event.direction, suffix);
+		girlfriend.lastHit = Conductor.songPosition;
+		if (type != "GF Sing") {
+			var singer = event.player ? mmBfChar() : mmDadChar();
+			singer.playSingAnim(event.direction, suffix);
+			singer.lastHit = Conductor.songPosition;
+		}
+	}
+	if (!event.player && (type == "Yoshi Note" || type == "AS Bud Note")) {
+		event.preventAnim();
+		var direction = event.direction;
+		funnylayer0.animation.play(["singLEFT", "singDOWN", "singUP", "singRIGHT"][direction], true);
+		funnylayer0.offset.x = [-10, -20, -14, -68][direction];
+		if (mmBowserIdleTimer != null) mmBowserIdleTimer.cancel();
+		mmBowserIdleTimer = new FlxTimer().start(0.5, function(timer) {
+			funnylayer0.animation.play("idle");
+			funnylayer0.offset.set(0, 0);
+		});
+	}
 	if (!event.player || event.noteType != "Hey!") return;
 	if (starmanGF != null) starmanGF.playAnim('hey', true);
 }
@@ -491,6 +552,7 @@ function onCountdown(event) {
 }
 
 function postCreate() {
+	mmCreateFinalIcons();
 	// Source 4562-4567; BF/starmanGF are revealed by the section-turn logic,
 	// while GF is revealed explicitly by the hunter swap and later cutscenes.
 	mmDadChar().alpha = 0;
@@ -722,15 +784,14 @@ function onEvent(event) {
 	mmUnbeatable(event.event.params[0], event.event.params[1]);
 }
 
-// The source adds `beatText` behind everything that follows it in the sprite
-// pass, but this port's stage sprites are all appended on top of the world - so
-// to put a text *behind* the cast it has to be inserted before the first
-// character in the state's member list.
+// Source 2605-2611 adds beatText before starmanGF (2736-2741) and the
+// character groups. Include the separate GF stage sprite when finding the
+// first cast member so the lyrics and their backing overlays draw behind her.
 function mmInsertBehindChars(spr) {
 	var idx:Int = -1;
 	for (i in 0...members.length) {
 		var m = members[i];
-		if (m == mmDadChar() || m == mmBfChar() || m == mmGfChar()) { idx = i; break; }
+		if (m == starmanGF || m == mmDadChar() || m == mmBfChar() || m == mmGfChar()) { idx = i; break; }
 	}
 	if (idx < 0) add(spr) else insert(idx, spr);
 }
@@ -908,6 +969,12 @@ function mmChar(index:Int, name:String) {
 	member.characters.insert(0, fresh);
 	var icon = index == 0 ? iconP1 : (index == 1 ? iconP2 : null);
 	if (icon != null) icon.setIcon(fresh.getIcon());
+	mmHealthColors(mmDadChar().iconColor);
+}
+
+function mmHealthColors(opponentColor) {
+	if (opponentColor != null && mmBfChar().iconColor != null)
+		healthBar.createFilledBar(opponentColor, mmBfChar().iconColor);
 }
 
 // The source's two case-28 angel writes are gated on the left head still
@@ -974,6 +1041,7 @@ function mmUnbeatable(value1, value2) {
 				whiteSquare.setPosition(icp1.x + 60, icp1.y + 30);
 				add(whiteSquare);
 				new FlxTimer().start(0.05, function(tmr:FlxTimer) {
+					remove(whiteSquare, true);
 					whiteSquare.destroy();
 					icp1.color = 0x000000;
 					new FlxTimer().start(0.05, function(tmr2:FlxTimer) { icp1.color = 0xFFFFFF; });
@@ -1025,7 +1093,7 @@ function mmUnbeatable(value1, value2) {
 					duck.y = 200; duck.x = -800;
 					FlxTween.tween(duck, {x: 1600, y: -500}, timeDuck);
 			}
-			new FlxTimer().start(timeDuck, function(tmr:FlxTimer) { duck.destroy(); });
+			new FlxTimer().start(timeDuck, function(tmr:FlxTimer) { remove(duck, true); duck.destroy(); });
 
 		case 5:
 			mmEstatica.alpha = 0.6;
@@ -1058,6 +1126,7 @@ function mmUnbeatable(value1, value2) {
 					mmChar(1, "hunter");
 				case 1:
 					mmChar(2, "hunter");
+					mmHealthColors(mmGfChar().iconColor);
 					mmUnbeatable("30", "");
 					mmGfChar().x = mmDadChar().x - 25;
 					mmGfChar().y = mmDadChar().y + 50;
@@ -1096,6 +1165,7 @@ function mmUnbeatable(value1, value2) {
 				case 1:
 					mmChar(1, "mrSYSwb");
 					mmReinsert(funnylayer0, mmDadChar(), -1); // 12490: Bowser drops back behind dad
+					mmHealthColors(0xFF0AFF89);
 					funnylayer0.x = 600; funnylayer0.y = 100;
 					funnylayer0.x += 700; funnylayer0.y += 700;
 					funnylayer0.visible = true;
@@ -1123,7 +1193,7 @@ function mmUnbeatable(value1, value2) {
 		case 9:
 			mmFadeIcon(false, 0, 1);
 			mmFadeIcon(true, 0, 1);
-			// timeBar / timeTxt / customHB omitted
+			// MMhud handles the timer and health/score fades for this event.
 			mmNomiss = true; // 12527
 
 		case 10:
@@ -1206,6 +1276,11 @@ function mmUnbeatable(value1, value2) {
 				case 2:
 					mmChar(1, "mrSYS");
 					mmUnbeatable("15", "");
+					iconP2.visible = false;
+					for (i in 0...mmFinalIcons.length) {
+						mmFinalIcons[i].visible = true;
+						mmFinalIcons[i].alpha = i == 0 ? 1 : 0;
+					}
 					FlxTween.tween(mmYcbuWhite, {alpha: 0}, 0.25, {ease: FlxEase.quadOut});
 					FlxTween.tween(camHUD, {alpha: 1}, 0.25, {ease: FlxEase.quadOut});
 					mmReinsert(mmBeatText, starmanGF, -1); // 12628-12629: back behind the starman GF
@@ -1255,6 +1330,11 @@ function mmUnbeatable(value1, value2) {
 				mmReinsert(mmDadChar(), mmGfChar(), 1);
 				ycbuGyromite.y = ycbuLakitu.y -= 350;
 				mmGfChar().visible = funnylayer0.visible = true;
+				// Source 12683-12688 fades the icons with customHB.
+				for (icon in [iconP1, iconP2])
+					FlxTween.tween(icon, {alpha: 0}, 0.5, {ease: FlxEase.quadInOut});
+				for (icon in mmFinalIcons)
+					FlxTween.tween(icon, {alpha: 0}, 0.5, {ease: FlxEase.quadInOut});
 			}
 
 		case 21:
@@ -1440,6 +1520,7 @@ function mmUnbeatable(value1, value2) {
 					FlxTween.tween(ycbuLightningR, {x: firstXL}, 0.2, {ease: FlxEase.quadOut});
 				case 7:
 					mmYcbuHeadL.animation.play('LOL', true);
+					mmHeadSpacing = 0;
 					mmYcbuHeadR.animation.play('LOL', true);
 					mmYcbuHeadL.flipX = true;
 					mmYcbuHeadR.flipX = false;
@@ -1449,6 +1530,7 @@ function mmUnbeatable(value1, value2) {
 					mmYcbuHeadR.x += 445;
 				case 8:
 					mmYcbuHeadL.animation.play('gyromite', true);
+					mmHeadSpacing = 150;
 					mmYcbuHeadR.animation.play('gyromite', true);
 					mmYcbuHeadL.flipX = false;
 					mmYcbuHeadR.flipX = true;
@@ -1456,6 +1538,7 @@ function mmUnbeatable(value1, value2) {
 					mmYcbuHeadR.x = 830;
 				case 9:
 					mmYcbuHeadL.animation.play('lakitu', true);
+					mmHeadSpacing = 150;
 					mmYcbuHeadR.animation.play('lakitu', true);
 					mmYcbuHeadL.flipX = true;
 					mmYcbuHeadR.flipX = false;
@@ -1489,11 +1572,11 @@ function mmUnbeatable(value1, value2) {
 			switch (triggerMR2) {
 				case 0:
 					ycbuBullet.x = 1320;
-					FlxTween.tween(ycbuBullet, {x: -60}, 1.5, {onComplete: function(twn:FlxTween) { ycbuBullet.kill(); }});
+					FlxTween.tween(ycbuBullet, {x: -60}, 1.5, {onComplete: function(twn:FlxTween) { remove(ycbuBullet, true); ycbuBullet.destroy(); }});
 				case 1:
 					ycbuBullet.x = -60;
 					ycbuBullet.flipX = true;
-					FlxTween.tween(ycbuBullet, {x: 1320}, 1.5, {onComplete: function(twn:FlxTween) { ycbuBullet.kill(); }});
+					FlxTween.tween(ycbuBullet, {x: 1320}, 1.5, {onComplete: function(twn:FlxTween) { remove(ycbuBullet, true); ycbuBullet.destroy(); }});
 			}
 
 		case 32:
@@ -1518,17 +1601,16 @@ function mmUnbeatable(value1, value2) {
 			FlxTween.tween(ycbuPodoboo, {angle: FlxG.random.bool(50) ? 180 : -180}, 0.5 * mmBeat(), {startDelay: 0.75 * mmBeat(), ease: FlxEase.quadInOut});
 			FlxTween.tween(ycbuPodoboo, {y: 300}, mmBeat(), {ease: FlxEase.quadOut, onComplete: function(twn:FlxTween) {
 				FlxTween.tween(ycbuPodoboo, {y: 900}, mmBeat(), {ease: FlxEase.quadIn, onComplete: function(twn2:FlxTween) {
-					ycbuPodoboo.kill();
+					remove(ycbuPodoboo, true);
+					ycbuPodoboo.destroy();
 				}});
 			}});
 
 		case 33:
-			// 12983-13002: the song-name finale icons only - the iconW4 / iconY0
-			// alpha fades and the ycbuIconPos1/2/3 swaps. HUD-only, see the header:
-			// the chart sends it eleven times through the finale and there is no
-			// sprite for it here, so this stays a documented no-op instead of an
-			// omission.
-			null;
+			// Source 12983-13002 reveals each opponent and rotates the slots.
+			if ((triggerMR2 == 1 || triggerMR2 == 2) && mmFinalIcons.length == 3)
+				FlxTween.tween(mmFinalIcons[Std.int(triggerMR2)], {alpha: 1}, 0.2, {ease: FlxEase.quadOut});
+			mmRotateFinalIcons(triggerMR2 == 3);
 	}
 }
 

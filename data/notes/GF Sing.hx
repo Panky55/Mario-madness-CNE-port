@@ -10,6 +10,7 @@ function singName(dir:Int):String {
 }
 
 function onNoteHit(event) {
+	if (curStage == "nesbeat") return; // stage resolves the live cast after swaps
 	if (event.noteType != "GF Sing" || gf == null) return;
 	event.preventAnim();
 	gf.playSingAnim(event.direction, event.animSuffix == null ? "" : event.animSuffix);
@@ -18,6 +19,7 @@ function onNoteHit(event) {
 }
 
 function onPlayerMiss(event) {
+	if (curStage == "nesbeat") return;
 	if (event.noteType != "GF Sing" || gf == null) return;
 	event.preventAnim();
 	gf.playAnim(singName(event.direction) + "miss", true);
