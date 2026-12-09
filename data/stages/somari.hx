@@ -269,6 +269,7 @@ var mmRingIcon = null;   // 'mario/Somari/image' x8, camHUD
 var mmScoreTxt = null;   // the somari score text (the source replaces scoreTxt)
 var mmTitleNES = null;   // 'pixelUI/title' x2, camHUD (the 'Show Song' card)
 var mmNoDamage:Bool = false;
+var mmSomariGoodlol:Bool = false;
 
 // makeGraphic + `setGraphicSize(width * 10)`, on a camera: what both blackHUD
 // bars are. The x position is left at 0 in the source (the bars are 4000px wide
@@ -432,6 +433,42 @@ function onNoteHit(event) {
 	if (!event.player) return;
 	if (event.noteType != "Ring Note") return;
 	mmRing += 1;
+}
+
+// PlayState.hx:14839-14864 uses the two-column pixelUI/judgements atlas for
+// Somari. Its ordinary combo art and digits are deliberately hidden here.
+function onPlayerHit(event) {
+	if (event == null || event.cancelled || !event.player || event.note == null || event.note.isSustainNote) return;
+	var show = event.showRating != false && event.displayRating != false;
+	event.showRating = false;
+	event.displayRating = false;
+	event.displayCombo = false;
+
+	var judgment = Std.string(event.rating).toLowerCase();
+	if (["sick", "good", "bad", "shit"].indexOf(judgment) < 0) return;
+	var rating = new FlxSprite().loadGraphic(Paths.image("pixelUI/judgements"), true, 24, 8);
+	rating.animation.add("sick", [mmSomariGoodlol ? 2 : 0], 10, true);
+	rating.animation.add("good", [4], 10, true);
+	rating.animation.add("bad", [6], 10, true);
+	rating.animation.add("shit", [8], 10, true);
+	rating.animation.play(judgment);
+	rating.antialiasing = false;
+	rating.scale.x = 4;
+	rating.scale.y = 4;
+	rating.updateHitbox();
+	rating.x = 878;
+	rating.y = 506;
+	rating.cameras = [camGame];
+	rating.visible = show;
+	add(rating);
+	FlxTween.tween(rating, {y: 486}, 0.2);
+	new FlxTimer().start(0.2, function(tmr) {
+		rating.alpha = 0;
+		remove(rating, true);
+		rating.destroy();
+	});
+	if (judgment != "sick" || (PlayState.instance != null && PlayState.instance.misses > 0))
+		mmSomariGoodlol = true;
 }
 
 // 15210-15235 (`noteMiss`) and 15391-15410 (`noteMissPress`). A real miss halves
